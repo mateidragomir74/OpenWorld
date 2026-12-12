@@ -1094,7 +1094,7 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
         return out
 
     # ---- test phone: an organizer-only fan the organizer can stand in any area ---------------
-    @app.get("/phone")
+    @app.get("/phonesim")
     async def phone_page(request: Request):
         if not org_ok(request):
             return deny_org()
