@@ -198,12 +198,14 @@ def _bottom_block(d, lines):
         y += h
 
 
-def stats_numbers(song: str, artist: str, plays: int | None) -> tuple[int, int]:
-    """(plays, minutes) for the stats card. No plays given: a fixed number per song, 100-250."""
+def stats_numbers(song: str, artist: str, plays: int | None, track_s: float | None = None) -> tuple[int, int]:
+    """(plays, minutes) for the stats card. No plays given: a fixed number per song, 100-250.
+    Minutes: plays x the track's length when known, else plays x STATS_TRACK_MIN."""
     if plays is None:
         import hashlib
         plays = 100 + int(hashlib.md5(f"{artist}|{song}".encode()).hexdigest(), 16) % 151
-    return int(plays), int(round(int(plays) * STATS_TRACK_MIN))
+    per = (float(track_s) / 60.0) if track_s else STATS_TRACK_MIN
+    return int(plays), int(round(int(plays) * per))
 
 
 def stats_caption(song: str, plays: int) -> str:
@@ -239,7 +241,7 @@ def _stats_card(img, d, caption, hook_text, plays):
     from PIL import ImageFont
     song = (caption.get("song") or caption.get("artist") or "This song").strip()
     artist = (caption.get("artist") or "").strip()
-    plays, minutes = stats_numbers(song, artist, plays)
+    plays, minutes = stats_numbers(song, artist, plays, caption.get("track_s"))
     grey, white = (190, 190, 196, 255), (255, 255, 255, 255)
     x0, y0, x1, y1 = 90, 262, W - 90, 480
     d.rounded_rectangle([x0, y0, x1, y1], radius=24, fill=(22, 22, 24, 238))
