@@ -1,5 +1,4 @@
 // Right-hand control panel (plain HTML). Every control goes through sim.set().
-import { BP } from './site_bp_data.js';
 export const SCHEMA = [
   { group: 'Crowd', items: [
     { k: 'front', label: 'Front pen', min: 0, max: 900, step: 1 },
@@ -10,7 +9,7 @@ export const SCHEMA = [
     { k: 'energy', label: 'Energy (arms up)', min: 0, max: 1, step: 0.01 },
     { k: 'rush', label: 'Rush (walk speed x)', min: 1, max: 2.5, step: 0.05 },
     { k: 'share', label: 'Share to move', min: 0.05, max: 1, step: 0.05 },
-    { type: 'buttons', items: [{ label: 'Surge to the front', act: 'surge' }, { label: 'Disperse to the bar', act: 'disperse' }, { label: 'Quest: free drink at bar 1', act: 'quest' }] },
+    { type: 'buttons', items: [{ label: 'Surge to the front', act: 'surge' }, { label: 'Disperse to the bar', act: 'disperse' }] },
     { k: 'speed', label: 'Simulation speed', min: 0, max: 4, step: 0.1 },
     { k: 'paused', label: 'Pause', type: 'check' },
     { k: 'seed', label: 'Seed', type: 'number' },
@@ -49,30 +48,10 @@ export const SCHEMA = [
   { group: 'Scenario', items: [{ type: 'buttons', items: [{ label: 'Copy scenario', act: 'copy' }, { label: 'Save frame (jpg)', act: 'save' }] }] },
 ];
 
-// per-site copy of the schema: slider ranges, extra presets and the site selector
-export function schemaFor(site) {
-  const out = SCHEMA.map(g => ({ ...g, items: g.items.map(it => ({ ...it })) }));
-  const find = (k) => { for (const g of out) for (const it of g.items) if (it.k === k) return it; };
-  const place = out.find(g => g.group === 'Placement').items;
-  place.unshift({ k: 'site', label: 'Site', type: 'select', options: ['default', 'beachplease'] });
-  place.splice(place.findIndex(it => it.k === 'penD') + 1, 0, { type: 'note', text: 'Labels (Beach, Please! only) name the stages, zones and bars.' });
-  if (site === 'beachplease') {
-    const L = BP.sim.limits, pen = BP.sim.pen;
-    Object.assign(find('front'), { max: L.front }); Object.assign(find('back'), { max: L.back }); Object.assign(find('total'), { max: L.total });
-    Object.assign(find('camPreset'), { options: ['mast', 'low', 'drone', 'site', 'plan', 'aerial', 'custom'] });
-    Object.assign(find('camH'), { min: 2, max: 700, step: 1 }); Object.assign(find('camDist'), { min: -700, max: 700, step: 1 });
-    Object.assign(find('penW'), { min: pen.min_w, max: pen.max_w }); Object.assign(find('penD'), { min: pen.min_d, max: pen.max_d });
-    place.splice(place.findIndex(it => it.k === 'camDist') + 1, 0, { k: 'camX', label: 'Sideways x (m)', min: -500, max: 300, step: 1 }, { k: 'camYaw', label: 'Yaw (deg)', min: -180, max: 360, step: 1 });
-    place.splice(place.findIndex(it => it.k === 'penD') + 2, 0, { k: 'labels', label: 'Labels', type: 'check' });
-    const note = place.find(it => it.type === 'note' && it.text.startsWith('Mast')); if (note) note.text = 'Presets: mast 40 m / 22 deg, site = from the north, aerial = from the south-west, plan = straight down (map up = -y). Free view: drag to orbit, right-drag to pan, wheel to zoom.';
-  }
-  return out;
-}
-
 export class Panel {
-  constructor(root, sim, site = 'default') {
-    this.sim = sim; this.els = {}; this.site = site;
-    for (const g of schemaFor(site)) {
+  constructor(root, sim) {
+    this.sim = sim; this.els = {};
+    for (const g of SCHEMA) {
       const h = document.createElement('h2'); h.textContent = g.group; root.appendChild(h);
       for (const it of g.items) root.appendChild(this.make(it));
     }
@@ -89,7 +68,7 @@ export class Panel {
     const k = it.k;
     if (it.type === 'select') {
       const s = document.createElement('select'); for (const o of it.options) { const e = document.createElement('option'); e.value = o; e.textContent = o; s.appendChild(e); }
-      s.onchange = k === 'site' ? () => { const u = new URLSearchParams(location.search); u.set('site', s.value); location.search = u.toString(); } : () => this.sim.set({ [k]: s.value }); row.appendChild(s); this.els[k] = { el: s, it };
+      s.onchange = () => this.sim.set({ [k]: s.value }); row.appendChild(s); this.els[k] = { el: s, it };
     } else if (it.type === 'check') {
       const c = document.createElement('input'); c.type = 'checkbox'; c.onchange = () => this.sim.set({ [k]: c.checked }); row.appendChild(c); this.els[k] = { el: c, it };
     } else if (it.type === 'number') {
