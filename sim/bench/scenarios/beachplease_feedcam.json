@@ -1,0 +1,94 @@
+{
+ "name": "beachplease_feedcam",
+ "description": "Shortened Beach, Please! run for the app's fixed feed camera (site beachplease, preset mast, clear weather, 1920x1080, 2 frames per second, 150 s). Counts span the pen 600..2200 and the back block 600..1800: low, build, surge, hold, dispersal to the back block, low again. Used by sim/bench/capture_feedcam.py and scripts/calibrate_feedcam.py.",
+ "site": "beachplease",
+ "seed": 7,
+ "capture_fps": 2,
+ "steps_per_second": 30,
+ "phases": [
+  {
+   "name": "low",
+   "duration_s": 15
+  },
+  {
+   "name": "build",
+   "duration_s": 20
+  },
+  {
+   "name": "surge",
+   "duration_s": 35
+  },
+  {
+   "name": "hold",
+   "duration_s": 25
+  },
+  {
+   "name": "dispersal",
+   "duration_s": 35
+  },
+  {
+   "name": "low2",
+   "duration_s": 20
+  }
+ ],
+ "initial": {
+  "front": 600,
+  "back": 600,
+  "total": 4200,
+  "energy": 0.5,
+  "clump": 0.6,
+  "rush": 1.0,
+  "transferTime": 3,
+  "weather": "clear",
+  "camPreset": "mast"
+ },
+ "timeline": [
+  {
+   "phase": "low",
+   "at_s": 0,
+   "set": {
+    "barFill": 14
+   }
+  },
+  {
+   "phase": "build",
+   "at_s": 0,
+   "set": {
+    "front": 1200,
+    "back": 1400,
+    "rush": 2.0
+   }
+  },
+  {
+   "phase": "surge",
+   "at_s": 0,
+   "set": {
+    "front": 2300,
+    "back": 800,
+    "rush": 2.0
+   }
+  },
+  {
+   "phase": "dispersal",
+   "at_s": 0,
+   "set": {
+    "front": 900,
+    "back": 2000,
+    "rush": 2.0
+   }
+  },
+  {
+   "phase": "low2",
+   "at_s": 0,
+   "set": {
+    "front": 600,
+    "back": 600,
+    "rush": 1.0
+   }
+  }
+ ],
+ "sensors": {
+  "seed": null,
+  "truth_hz": 1
+ }
+}

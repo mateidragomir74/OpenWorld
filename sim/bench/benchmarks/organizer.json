@@ -1,0 +1,103 @@
+{
+ "name": "organizer",
+ "description": "What the organizer screen relies on: which area is fuller, a crowded flag in time that does not flicker, and idle bars flagged without false alarms. Bars set on 11 Dec before the first scoring run.",
+ "estimators": {
+  "gps": {
+   "window_s": 60,
+   "max_accuracy_m": 40,
+   "assign": "point",
+   "expansion": "site_total",
+   "assumed_share": 0.2,
+   "smooth_window": 1
+  },
+  "payments": {
+   "rule": "gap",
+   "idle_gap_s": 45,
+   "window_s": 120,
+   "idle_below_per_min": 1.0
+  }
+ },
+ "bars": [
+  {
+   "id": "gps_ranking",
+   "sensor": "gps",
+   "metric": "ranking_share",
+   "zones": [
+    "front",
+    "back"
+   ],
+   "phases": "all",
+   "min": 0.8,
+   "label": "App GPS puts the front pen and the back area in the right order (fuller first) at least 8 seconds in 10"
+  },
+  {
+   "id": "gps_front_error",
+   "sensor": "gps",
+   "metric": "mape_pct",
+   "zone": "front",
+   "phases": [
+    "hold"
+   ],
+   "max": 25,
+   "label": "App GPS front-pen headcount within 25% on average while packed"
+  },
+  {
+   "id": "gps_crowded_flag",
+   "sensor": "gps",
+   "metric": "crowded_lag_s",
+   "zone": "front",
+   "line_share": 0.85,
+   "packed_phase": "hold",
+   "max": 30,
+   "label": "App GPS raises the front crowded flag at most 30 s after the truth"
+  },
+  {
+   "id": "gps_no_flicker",
+   "sensor": "gps",
+   "metric": "flicker_after_flag",
+   "zone": "front",
+   "line_share": 0.85,
+   "packed_phase": "hold",
+   "phases": [
+    "hold"
+   ],
+   "max": 0,
+   "label": "Once raised, the crowded flag does not drop while the pen stays packed"
+  },
+  {
+   "id": "pay_enough_data",
+   "sensor": "payments",
+   "metric": "payments_per_bar",
+   "zones": [
+    "bar1",
+    "bar2"
+   ],
+   "min": 10,
+   "label": "At least 10 payments at each bar, enough to judge"
+  },
+  {
+   "id": "pay_idle_flag",
+   "sensor": "payments",
+   "metric": "idle_lag_s",
+   "zones": [
+    "bar1",
+    "bar2"
+   ],
+   "min_idle_s": 30,
+   "max": 90,
+   "label": "A bar whose queue has emptied is flagged idle within 90 s (needs at least one idle spell of 30 s or more)"
+  },
+  {
+   "id": "pay_false_idle",
+   "sensor": "payments",
+   "metric": "false_idle_s",
+   "zones": [
+    "bar1",
+    "bar2"
+   ],
+   "grace_s": 30,
+   "max": 0,
+   "label": "No idle flag while people queue (30 s grace after a queue forms)"
+  }
+ ]
+}

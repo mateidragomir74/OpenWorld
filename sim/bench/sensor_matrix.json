@@ -1,0 +1,111 @@
+{
+ "description": "Payments and app-GPS benchmark matrix: the same estimators and bars over different simulated evenings. Entries with a \"run\" reuse that entry's simulated run and only change the estimator settings (--est).",
+ "entries": [
+  {
+   "name": "standard_45s",
+   "scenario": "sim/bench/scenarios/standard_45s.json",
+   "evidence": true
+  },
+  {
+   "name": "evening",
+   "scenario": "sim/bench/scenarios/evening.json",
+   "evidence": true
+  },
+  {
+   "name": "evening_hold600",
+   "scenario": "sim/bench/scenarios/evening.json",
+   "phases": {
+    "hold": 600
+   }
+  },
+  {
+   "name": "evening_app10",
+   "scenario": "sim/bench/scenarios/evening.json",
+   "set": {
+    "sensors.gps.app_share": 0.1
+   }
+  },
+  {
+   "name": "evening_app50",
+   "scenario": "sim/bench/scenarios/evening.json",
+   "set": {
+    "sensors.gps.app_share": 0.5
+   }
+  },
+  {
+   "name": "evening_poor_gps",
+   "scenario": "sim/bench/scenarios/evening.json",
+   "set": {
+    "sensors.gps.accuracy_m.open": 10,
+    "sensors.gps.accuracy_m.dense": 30
+   },
+   "evidence": true
+  },
+  {
+   "name": "evening_interval60",
+   "scenario": "sim/bench/scenarios/evening.json",
+   "set": {
+    "sensors.gps.interval_s": 60
+   }
+  },
+  {
+   "name": "evening_slow_service",
+   "scenario": "sim/bench/scenarios/evening.json",
+   "set": {
+    "initial.serviceMin": 20,
+    "initial.serviceMax": 70
+   },
+   "evidence": true
+  },
+  {
+   "name": "evening_seed3",
+   "scenario": "sim/bench/scenarios/evening.json",
+   "set": {
+    "seed": 3
+   }
+  },
+  {
+   "name": "evening_gps_3m",
+   "scenario": "sim/bench/scenarios/evening.json",
+   "note": "good GPS everywhere (3 m, as in open sky with a recent phone)",
+   "set": {
+    "sensors.gps.accuracy_m.open": 3,
+    "sensors.gps.accuracy_m.dense": 3
+   }
+  },
+  {
+   "name": "evening_gps_ideal",
+   "scenario": "sim/bench/scenarios/evening.json",
+   "note": "control: near-perfect GPS (0.5 m, no outliers): checks the pipeline, not a realistic phone",
+   "set": {
+    "sensors.gps.accuracy_m.open": 0.5,
+    "sensors.gps.accuracy_m.dense": 0.5,
+    "sensors.gps.outlier_share": 0,
+    "sensors.gps.reported_accuracy_noise": 0
+   },
+   "evidence": true
+  },
+  {
+   "name": "evening_soft",
+   "run": "evening",
+   "est": {
+    "gps.assign": "soft"
+   },
+   "evidence": true
+  },
+  {
+   "name": "evening_win30",
+   "run": "evening",
+   "est": {
+    "gps.window_s": 30
+   }
+  },
+  {
+   "name": "evening_pay_rate",
+   "run": "evening",
+   "est": {
+    "payments.rule": "rate"
+   }
+  }
+ ]
+}

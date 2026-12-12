@@ -30,13 +30,14 @@ class Reward:
 class Fan:
     id: str
     name: str
-    kind: str  # "sim" | "phone"
-    zone_id: str
+    kind: str  # "sim" | "phone" | "beacon" (a person of the festival feed, see docs/FEED.md)
+    zone_id: str  # "" = on the field, in no zone (beacon fans only)
     tastes: list[str]
     reward_pref: dict[str, list[float]]  # reward kind -> [accepts+1, ignores+1]
     active_quest_id: str | None = None
     cooldown_until: float = 0.0
     level: int = 1
+    party: int | None = None  # beacon fans: group of friends, offered and accepted together
 
 
 @dataclass
@@ -83,6 +84,8 @@ class Quest:
     next_escalation_at: float | None = None
     escalations: int = 0
     approved_by: str | None = None  # "organizer" | "autopilot"
+    reason: str = ""  # one line on why this place and this payer (rules or model)
+    option_id: str | None = None  # "<zone_id>:<sponsor_id or venue>"
 
     @property
     def reward(self) -> Reward:
@@ -128,5 +131,7 @@ def quest_public(q: Quest) -> dict:
         "audience": q.audience,
         "set_id": q.set_id,
         "drafted_by": q.drafted_by,
+        "reason": q.reason,
+        "option_id": q.option_id,
         "simulated": True,
     }

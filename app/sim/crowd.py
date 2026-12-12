@@ -68,7 +68,7 @@ class CrowdSim:
                 continue
             done = self._seen.get(q.id, 0)
             for fid in q.offer_order[done:]:
-                if w.fans[fid].kind == "sim":
+                if w.fans[fid].kind == "sim" and not w.feed_live:    # while the festival feed is live its people answer
                     self._plans[(fid, q.id)] = {"state": "pending", "at": now + rng.expovariate(1.0 / self.decide_mean_s),
                                                 "tier": q.tier_index}
             self._seen[q.id] = len(q.offer_order)
@@ -81,7 +81,7 @@ class CrowdSim:
             fan = w.fans[fid]
             state = plan["state"]
             if state == "pending" and now >= plan["at"]:
-                if q.status != "active" or fan.active_quest_id is not None or fid in q.accepted:
+                if q.status != "active" or fan.active_quest_id is not None or fid in q.accepted or w.feed_live:
                     del self._plans[key]
                     continue
                 plan["tier"] = q.tier_index
@@ -149,6 +149,10 @@ class Scenario:
             self._offset[zid] = off
             self.world.set_base(zid, self._center[zid] + off)
 
+    def value(self, zid: str) -> float:
+        """The headcount the scenario currently gives a zone (its centre plus the slow drift)."""
+        return self._center[zid] + self._offset[zid]
+
     def apply(self, name: str) -> list[dict]:
         w, now = self.world, self.clock.now()
         ev = {"type": "scenario", "name": name, "t": now, "ok": True, "simulated": True}
@@ -158,9 +162,11 @@ class Scenario:
             self._offset = {zid: 0.0 for zid in w.zones}
             self._epoch = w.epoch
         elif name == "surge_main":
-            self._set_center("main_front", 0.97 * w.zones["main_front"].capacity)
+            main = w.role("main")
+            self._set_center(main, 0.97 * w.zones[main].capacity)
         elif name == "bar_nord_idle":
-            self._set_center("bar_nord", max(2.0, 0.04 * w.zones["bar_nord"].capacity))
+            bar = w.role("idle_bar")
+            self._set_center(bar, max(2.0, 0.04 * w.zones[bar].capacity))
         elif name == "set_ends":
             cur = self._current_main_set()
             if cur is None:
@@ -187,7 +193,7 @@ class Scenario:
 
     def _current_main_set(self) -> dict | None:
         now = self.clock.now()
-        sets = [s for s in self.world.timetable if s["zone_id"] == "main_front"]
+        sets = [s for s in self.world.timetable if s["zone_id"] == self.world.role("main")]
         running = [s for s in sets if self.world.set_window(s)[0] <= now < self.world.set_window(s)[1]]
         if running:
             return running[0]

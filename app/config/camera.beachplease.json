@@ -1,0 +1,117 @@
+{
+  "source": "push",
+  "areas": {
+    "front": [
+      [
+        0.359206,
+        0.481263
+      ],
+      [
+        0.640794,
+        0.481263
+      ],
+      [
+        0.601581,
+        0.330888
+      ],
+      [
+        0.398419,
+        0.330888
+      ]
+    ],
+    "back": [
+      [
+        0.081412,
+        0.743944
+      ],
+      [
+        0.918588,
+        0.743944
+      ],
+      [
+        0.82214,
+        0.559016
+      ],
+      [
+        0.17786,
+        0.559016
+      ]
+    ]
+  },
+  "overlay": "dots",
+  "note": "SIMULATED FEED CALIBRATION: made on data/sim/bp_feedcam (Beach, Please! simulator, site beachplease, camera preset mast, clear weather, 1920x1080 JPEG frames at 2 per second, 150 s, seed 7; exact counts from the simulator's truth.csv). Method headblob on the two ground quads (front pen 40x46 m, back block 80x24 m) projected through the camera; sizes in metres from the simulator's world polygons; sand reference = ground outside the areas (grass and pale paving mixed, not sand); static mask from the empty-site frame data/sim/bp_feedcam_empty; dense.py parameters default, max_side full. Anchors = blobs on labelled frames [10, 60, 90, 120, 160] (t = 5, 30, 45, 60, 80 s) paired with the true counts (pen 600..2290, back 573..1820): a reading is an estimate of PEOPLE in the area. Score: sim/bench/BP_FEEDCAM.md. Pushed frames only: POST /api/feed/frame -> ZoneCounter.push().",
+  "method": "headblob",
+  "smooth_window": 9,
+  "headblob": {
+    "size_m": {
+      "front": [
+        40.0,
+        46.0
+      ],
+      "back": [
+        80.0,
+        24.0
+      ]
+    },
+    "kappa": 0.9,
+    "ref": "outside",
+    "ref_top": 0.3,
+    "params": {},
+    "max_side": 0,
+    "empty_frame": "app/config/camera.beachplease.empty.jpg",
+    "anchors": {
+      "front": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          146.0,
+          600.0
+        ],
+        [
+          150.0,
+          612.0
+        ],
+        [
+          185.0,
+          1077.0
+        ],
+        [
+          211.0,
+          1788.0
+        ],
+        [
+          213.0,
+          2289.0
+        ]
+      ],
+      "back": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          408.0,
+          599.0
+        ],
+        [
+          440.0,
+          1031.0
+        ],
+        [
+          441.0,
+          1031.0
+        ],
+        [
+          454.0,
+          1031.0
+        ],
+        [
+          476.0,
+          1031.0
+        ]
+      ]
+    }
+  }
+}

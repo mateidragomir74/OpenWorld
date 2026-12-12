@@ -66,9 +66,14 @@ def test_acceptances_are_spread_over_time_and_some_never_arrive():
     assert 0.02 < share < 0.30
 
 
+def no_bar_sponsors(e):
+    for sid in ("heineken", "lumo"):
+        e.world.sponsors[sid]["budget"] = 0
+
+
 def test_higher_reward_raises_acceptance_probability():
     e = hold_env(autopilot=False)
-    e.world.sponsors["lumo"]["budget"] = 0  # no sponsor -> three venue tiers
+    no_bar_sponsors(e)  # no sponsor -> three venue tiers
     e.step(15, use_crowd=False)
     q = next(q for q in e.world.quests.values() if q.kind == "go" and len(q.reward_tiers) == 3)
     fan = e.world.fans[e.world.fans_in(q.source_zone)[0]]

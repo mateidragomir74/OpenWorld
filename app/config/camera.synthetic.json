@@ -3,49 +3,98 @@
   "areas": {
     "front": [
       [
-        0.3718,
-        0.4041
+        0.3733,
+        0.426
       ],
       [
-        0.6282,
-        0.4041
+        0.6267,
+        0.426
       ],
       [
-        0.6021,
-        0.2545
+        0.6011,
+        0.2735
       ],
       [
-        0.3979,
-        0.2545
+        0.3989,
+        0.2735
       ]
     ],
     "back": [
       [
-        0.0769,
-        0.8811
+        0.0854,
+        0.9075
       ],
       [
-        0.9231,
-        0.8811
+        0.9146,
+        0.9075
       ],
       [
-        0.7565,
-        0.4041
+        0.7533,
+        0.426
       ],
       [
-        0.2435,
-        0.4041
+        0.2467,
+        0.426
       ]
     ]
   },
-  "scale": {
-    "front": 5.551,
-    "back": 1.453
-  },
-  "imgsz": 960,
-  "model": "yolo11n",
-  "sliced": true,
-  "max_side": 0,
   "overlay": "dots",
-  "note": "SIMULATED FEED (computer-generated festival crowd rendered in Blender, 4K, fixed camera, 80 s, 15 fps; exact per-frame truth in data/synthetic/festival/truth.csv). Areas are the two ground polygons (front pen 16x13 m, back area 32x20 m) projected through the camera and lifted to 0.9 m body height, because the counter tests box centres. Detector settings as camera.json (yolo11n, sliced 640 tiles to 960). `scale` is fitted on the CALM phase only (first 15 s): true people per detection, front 5.551, back 1.453, so a reading is an estimate of PEOPLE in the area, not of the 4000/5000 map zones. It is deliberately NOT tuned to give 'calm 60%, hold above 85%': on this footage the pen detections do not rise with the true count (see spikes/5-synthetic-crowd/NOTES.md), so one scale cannot follow the surge; the front reading stays far below the truth once the pen is packed. Use with CAMERA_CONFIG=app/config/camera.synthetic.json."
+  "note": "SIMULATED FEED (computer-generated festival crowd rendered in Blender, 4K, fixed camera, 80 s, 15 fps; exact per-frame truth in data/synthetic/festival/truth.csv). Method headblob: areas are the two GROUND quads (front pen 16x13 m, back area 32x20 m) projected through the camera; sizes as an operator would type them; sand reference = everything outside the areas below the top 30% of the frame; dense.py default parameters. Static mask and zero anchor from the empty-site render (data/synthetic/festival_empty.png). Anchors: empty site = 0 people plus blobs on 3 labelled frames of this video (75 calm, 345 surge, 675 packed) paired with the exact counts, the spike 6 '4-frame calibration' (scripts/calibrate_headblob.py), so a reading is an estimate of PEOPLE in the area, not of the 4000/5000 map zones. Use with CAMERA_CONFIG=app/config/camera.synthetic.json.",
+  "method": "headblob",
+  "smooth_window": 3,
+  "headblob": {
+    "size_m": {
+      "front": [
+        16,
+        13
+      ],
+      "back": [
+        32,
+        20
+      ]
+    },
+    "kappa": 0.9,
+    "ref": "outside",
+    "ref_top": 0.3,
+    "params": {},
+    "empty_frame": "data/synthetic/festival_empty.png",
+    "anchors": {
+      "front": [
+        [
+          1,
+          0.0
+        ],
+        [
+          371,
+          224.0
+        ],
+        [
+          535,
+          311.0
+        ],
+        [
+          686,
+          560.0
+        ]
+      ],
+      "back": [
+        [
+          1,
+          0.0
+        ],
+        [
+          1531,
+          606.0
+        ],
+        [
+          1419,
+          559.0
+        ],
+        [
+          1368,
+          477.0
+        ]
+      ]
+    }
+  }
 }

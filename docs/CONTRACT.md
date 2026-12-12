@@ -133,6 +133,8 @@ class QuestEngine:
     def tick(self) -> list[dict]                   # triggers, offers, escalation, expiry; returns events
     def approve(self, quest_id, edits: dict | None = None) -> dict
     def reject(self, quest_id) -> dict
+    def draft_for(self, zone_id, mode: str | None = None) -> dict   # organizer asked for a quest at an area (see "Organizer asks for a quest")
+    def suggest_mode(self, zone_id) -> str         # "disperse" | "attract"
     def accept(self, fan_id, quest_id) -> dict     # {"ok": bool, "reason": str | None}
     def complete(self, fan_id, quest_id, proof: dict) -> dict
     def stats(self) -> dict
@@ -177,6 +179,8 @@ class Drafter(Protocol):
 
 `options` holds the trigger, the allowed destinations with their fill and walk time, the allowed reward tiers per destination, the slot ceiling, the taste groups present in the source zone and their sizes, and sponsor budgets. The return value holds `dest_zone`, `slots`, `tier_index`, `title`, `body`, `variants` and `drafted_by`. Titles are at most 40 characters and bodies at most 140.
 
+Trigger types in `options["trigger"]`: `crowded` (`source_fill`), `idle_zone` (`dest_fill`), `set_soon`, `set_ended`, and `organizer` (the organizer asked by hand: `mode` "disperse" | "attract", `source_fill`, and for "attract" `dest_fill`). For `organizer` the template reason reads "You asked to thin out <zone> (0.84 full): <dest> is 2 min away, 31% full." or "You asked for a crowd at <zone> (0.12 full): <source> is 3 min away.", and the language model's prompt carries an `organizer_request` entry saying what was asked.
+
 - `TemplateDrafter`: deterministic, no network. Used in tests and as the fallback.
 - `ClaudeCliDrafter`: runs the local `claude` command with a JSON-only prompt, in a worker thread, with a timeout. On any failure it returns the template result. Only fictitious data goes into the prompt.
 
@@ -190,6 +194,27 @@ class TapFeed:
     def is_idle(self, zone_id) -> bool
     def record(self, terminal_id, amount, fan_id=None) -> dict   # a tap caused by a quest completion
 ```
+
+## Sensor replay (`sim/replay.py`, opt-in, all simulated)
+
+`--sensors app/config/sensors.json` (or env `SENSORS_CONFIG`) makes the real backend replay a crowd-simulator run folder
+(`payments.csv`, `gps.csv`, `truth_zones.csv`, `zones_m.json`, `scenario_resolved.json`) as a payment feed and an app-GPS feed.
+Without the flag nothing changes. If the run folder is missing it is generated once with `node sim/tools/headless.mjs`;
+if that is not possible the app starts normally and `gps` is `{available: false, reason}`. The startup log prints one
+`sensors:` line saying whether the replay is on.
+
+- **Time base.** Run time `t_run = (clock.now() - t0) mod duration_s`, in simulated seconds (at `--speed 10` an 11 minute run
+  loops every 66 real seconds). When `t_run` wraps, or `world.epoch` changes (scenario Reset), both estimators are reset and the
+  replay starts again from the start of the run (on a Reset, `t0` is the tick that sees the new epoch).
+- **Payments.** Each tick delivers every payment with `t <= t_run` not yet delivered. `ReplayTapFeed(TapFeed)` serves the mapped bar
+  zones (`zone_map` + `terminal_map`): `tick()` yields `tap` events (`source: "replay"`, mapped app terminal) and one `bar_idle`
+  event when the idle flag turns on; `rate(zone)` is payments per simulated minute, `is_idle(zone)` the "gap" rule
+  (no payment for `idle_gap_s`). Other zones keep the Poisson taps. `record()` and `extra_revenue` work as before.
+- **GPS.** `GpsZoneEstimator` over the run's zone polygons; `site_total` is the run's `visitors` at `floor(t_run)`. `people` in
+  `gps.areas` is multiplied by `people_scale` (the simulated site is smaller than the festival map). It never calls
+  `world.set_base` and never changes camera-driven zones.
+- **UI.** The organizer shows an "App GPS (simulated replay)" panel when `gps.available`, "GPS ≈ N" on the zone map label, and
+  marks replay bars "· sim replay" after the rate (tooltip: wristband payments from a simulated replay, not live data). `FakeBackend` sends `gps: {available: false}`.
 
 ## Sensing (`sensing/counter.py`)
 
@@ -226,7 +251,7 @@ Edits are 1080×1920, H.264 + AAC, 30 fps, with the caption and a visible "AI-ed
 
 - Pages: `/` organizer, `/fan` fan (needs `?j=<join token>`), `/artist`, `/sponsor/{id}`.
 - WebSockets: `/ws/organizer`, `/ws/fan/{session_id}`. Each sends a full snapshot on connect, then events.
-- REST: `POST /api/fan/join`, `POST /api/fan/{sid}/accept/{qid}`, `POST /api/fan/{sid}/complete/{qid}`, `POST /api/fan/{sid}/clip/{qid}` (multipart), `POST /api/quests/{qid}/approve`, `POST /api/quests/{qid}/reject`, `POST /api/autopilot`, `POST /api/scenario/{name}`, `GET /api/snapshot`, `GET /api/artist/pack`, `GET /api/sponsor/{id}`, `GET /camera.mjpg`, `GET /qr.png`.
+- REST: `POST /api/fan/join`, `POST /api/fan/{sid}/accept/{qid}`, `POST /api/fan/{sid}/complete/{qid}`, `POST /api/fan/{sid}/clip/{qid}` (multipart), `POST /api/quests/{qid}/approve`, `POST /api/quests/{qid}/reject`, `POST /api/zones/{zone_id}/quest`, `POST /api/autopilot`, `POST /api/scenario/{name}`, `GET /api/snapshot`, `GET /api/artist/pack`, `GET /api/sponsor/{id}`, `GET /camera.mjpg`, `GET /qr.png`.
 - A one-second loop runs the scenario, the tap feed and the engine, then broadcasts.
 - The fan side is reachable from the public internet during demos. Joining needs the token from the QR code. Uploads are capped at 80 MB, must be video, and are checked with `ffprobe` before any processing. Organizer, artist and sponsor routes need the organizer token.
 
@@ -243,13 +268,18 @@ mode            "fake" | "real"
 festival        str
 t, clock, speed
 map             {width, height}
-zones[]         {id, name, kind, capacity, occupancy, fill, crowded, shape: [[x,y]...],
+zones[]         {id, name, kind, capacity, occupancy, fill, crowded, suggest: "disperse"|"attract", shape: [[x,y]...],
                  source: "camera" | "simulated", simulated: bool,
                  camera_key: str|null, idle: bool, tap_rate: float|null (taps per sim minute),
-                 terminals: int}
+                 terminals: int,
+                 gps_estimate: int|null}                      # simulated app-GPS people (see gps), null if the zone is not mapped
 camera          {available: bool, fps: float|null, total: int|null,
                  areas: [{key, zone_id, name, count}]}        # counts are real (camera)
-taps[]          {zone_id, name, rate, idle, history: [float, ...<=40], simulated: true}
+taps[]          {zone_id, name, rate, idle, history: [float, ...<=40], simulated: true,
+                 source: "simulated" | "replay"}              # "replay": rate and idle come from replayed payments (payments per sim minute)
+gps             {available: false, simulated: true, reason?}  # no replay (default), or the replay could not load
+                | {available: true, simulated: true, run, t_run, duration_s, active_phones, people_scale, note,
+                   areas: [{zone_id, name, sim_zone, people, phones}]}   # second estimate only; never drives zone headcounts
 quests          {drafts: [Q], active: [Q], closed: [Q]}       # closed: newest first, max 12
 movers[]        {quest_id, from, to, progress: 0..1}          # <= 150, simulated: true as a whole
 stats           {people_moved:{value,simulated}, extra_revenue:{value,simulated}, reward_cost:{...},
@@ -269,10 +299,13 @@ id, status ("draft"|"active"|"closed"|"rejected"), title, body, kind ("go"|"film
 source {id,name}, dest {id,name}, walk_min,
 tiers[] {label, kind, cost, funded_by_name}, tier_index,
 slots, accepted, completed, seconds_left (null for drafts), funded_by (display string), sponsor (name|null),
-fee_per_visitor, drafted_by ("template"|"llm"), closed_reason (str|null), source_fill_at_approval (float|null),
+fee_per_visitor, drafted_by ("template"|"llm"), reason (str, may be ""; one line, at most 120 chars, shown as "Why:" on draft cards),
+option_id (str|null, "zone_id:sponsor_id_or_venue" of the chosen menu option; go quests), closed_reason (str|null), source_fill_at_approval (float|null),
 approved_ago_s (real seconds since approval, null for drafts),
 simulated: bool   # true when accepted/completed numbers include simulated fans
 ```
+
+Card tag on the organizer screen: `drafted_by == "llm"` and `kind == "go"` shows "AI pick"; `drafted_by == "llm"` otherwise "AI draft"; `"template"` shows "Template".
 
 ### Fan: `{"type": "fan", ...}` (sent on connect and every second to `/ws/fan/{sid}`; `GET /api/fan/{sid}/state` returns it)
 
@@ -328,3 +361,29 @@ Signatures above are unchanged; these are extras (all with defaults) that the se
 Off by default. On with `--phone-test` or env `PHONE_TEST=1` (read in `main()` only; `create_app(phone_test_dir=...)` is the switch for tests). `app/phone_metrics.py` appends one JSON line per event to `data/phone_test/events.jsonl`: `t` (server unix time), `kind`, `sid` (first 6 hex of SHA-256 of the session id), `device` (iphone / android / other, from the User-Agent; the User-Agent, IP address and session id are never stored), plus fields. Kinds: `run_start`, `join` (`server_ms`, `ready_ms`), `join_client`, `ws_open` / `ws_close` (`n` = connection count), `visibility`, `push` (`latency_ms`: server send to acked-after-render, server clock), `upload` (`bytes`, `duration_s`, `server_ms`, `soundcheck_track`), `upload_client` (`client_ms`), `edit_ready` / `edit_failed` (`secs`, `matched_track`, `confidence`, `quest_set`, `quest_track`), `edit_play`, `soundcheck_play` / `soundcheck_stop`.
 
 When on, the join and config replies carry `pm: true`; a fan state pushed over the WebSocket with an offer that phone was not sent before carries `probe`. The fan page reports over its WebSocket as `{"type": "pm", "kind": ..., "id": ..., "ago_ms": ...}` (whitelisted, clamped, deduplicated by `id`; resent after reconnects) and acks a probe as `{"kind": "ack", "probe": ..., "shown": bool}`. With the mode off none of this is sent. `/soundcheck` (organizer token) plays the timetable tracks through `/api/soundcheck/audio/{set_id}` (Range) and posts `/api/soundcheck/event`; the track playing at upload time is the expected answer for "right track matched". `scripts/phone_report.py` prints pass/fail per test-plan row for the newest run (`--all` for every run) and exits 0 only if all rows pass; `scripts/phone_test.ps1` runs the tunnel, the server and the report.
+
+## Sites, roles and per-zone thresholds
+
+- **Site.** `python -m app.server --site <name>` or env `SITE` (the flag wins). With neither, the command line starts `beachplease` (the live site), except with `--fake` or `--sensors`; `create_app()` and the tests stay on `default`. `default` is `app/config/festival.json`; `beachplease` is `app/config/festival.beachplease.json` (generated from `sim/src/site_bp_data.js` by `app/config/make_beachplease.py`; a test checks that the committed file equals the generator's output). An unknown name stops the start with the list of valid names. `create_app(..., site=None)` is the same switch for tests; `app.ui_state.SITES` / `resolve_site(name)` map names to files, and `CONFIG_PATH` / `load_config()` still mean the default site. `--fake` always runs the default site (the startup log says so when `--site` is also given). The startup log prints `site: <name> (<festival name>)`.
+- **Roles.** Optional config block `"roles": {"main", "deck", "idle_bar", "join"}`. Defaults are today's ids: `main_front`, `side_deck`, `bar_nord`, `main_front`. Read with `World.role(name)` (`World.roles()` for the resolved dict). `main` is the stage whose crowd the surge event pumps, the dispersal-angle film source and the headline stats source; `deck` is the dispersal-angle destination; `idle_bar` is the bar the "bar goes idle" event empties; `join` is where phone fans join. Scenario event names (`surge_main`, `bar_nord_idle`, ...) do not change.
+- **Per-zone thresholds.** A zone may carry `"crowded"` and `"cleared"` (fill fractions) that override `thresholds.crowded` / `thresholds.cleared` when that zone is the quest source: trigger, `excess` (people to move), the `source_cleared` close rule and the `crowded` flag in the payload. `World.crowded_at(zone)` / `cleared_at(zone)`. A zone may also carry `"area_m2"`; `World.per_m2(zone)` is occupancy / area rounded to 2 decimals, or null.
+- **Snapshot additions.** `roles` (the resolved dict), `map.backdrop` (passed through from the config's `map` when present; absent on the default site: a list of `{kind: "outline"|"building"|"stage"|"bar"|"path", name, poly: [[x, y], ...]}` in map coordinates, drawn behind the zones by the page), and `zones[].per_m2`. `docs/FEED.md` adds the `feed` block and `feed` / `beacon_estimate` payload fields; the config's `feed` block is carried but not yet used by the server.
+- **Organizer page.** The "goes idle" demo button is labelled with the idle bar's name (`<name> goes idle`); the default site keeps "Bar Nord goes idle".
+
+## Festival feed (app side)
+
+The wire contract is `docs/FEED.md`; the logic is `app/feed.py` (pure, SimClock-testable), `server.py` only wires `POST /api/feed/frame` and `POST /api/feed/tick` (organizer token; 409 `no_feed` on a site without a `feed` block) and starts the push camera lazily on the first frame (even with `--no-camera`; `feed.camera` or env `CAMERA_CONFIG` picks the calibration file; frames older than `feed.stale_s` mean "no camera"). Additions: `Fan.kind == "beacon"` and `Fan.party`; `World.place(fan, zone|None)` (moves a fan between zone buckets without touching `delta`; `zone_id == ""` is "on the field"), `add_beacon_fan`, `remove_fan`, `beacon_counts`, `feed_live`/`set_feed_live` (the engine offers only beacon fans while live, only the app's own sim fans otherwise; phones always), `Scenario.value(zone)`; the engine offers to beacon fans party by party and passes an `inputs` block (per zone: per_m2, fill, camera, beacon, taps_per_min, source) in the drafter's `options`; `FeedTapFeed` (feed bars read taps, rate and idle from received payments; `feed.idle_gap_s`, default 120 simulated seconds). **Occupancy rule:** while the feed is live a zone in `feed.zone_map` reads exactly what is measured (camera count, or the wristband count where no camera drives it): `base = measured - delta` each loop tick, so quest moves are not added on top and the sum of deltas stays zero; when the feed goes stale the bases return to the scenario's values. Snapshot: `feed` block, `zones[].beacon_estimate`, `taps[].source` may be `"feed"`.
+
+
+
+## Organizer asks for a quest (click an area)
+
+`POST /api/zones/{zone_id}/quest` (organizer token; 401 without it). Optional JSON body `{"mode": "disperse" | "attract"}`; without a mode the zone's `suggest` decides. `suggest` (in every organizer-snapshot zone, `--fake` too) is "disperse" when the zone's fill is at or above half of its own crowded line (`World.crowded_at`), else "attract". Reply, like approve: 200 `{"ok": true, "quest_id": "q7", "mode": "attract"}`, or 409 `{"ok": false, "reason": "<one plain sentence for the organizer>"}`; then the state is broadcast. Refusals: "That area is not on the map.", "Ask either to disperse the crowd or to bring a crowd.", "A quest for this area is already waiting or running.", "Nobody is in <zone> right now, so there is nobody to move out.", "No quiet place near <zone> has room for these people right now.", "<zone> is already too full to bring more people in.", "Nobody is within a N minute walk of <zone> to invite.", "No busy place near <zone> can send people there right now (...)", "The drafter could not write a quest for this area. Try again in a moment."
+
+`QuestEngine.draft_for(zone_id, mode=None)` returns the same dict plus `events` (the `quest_drafted` event). The draft is made by the engine's own drafter (template, or the language model with `--llm`) through `_draft`, lands in the drafts list and waits for approval like any draft (autopilot may approve it under its usual rules); once active it is offered like any quest (beacon fans party by party on a feed site).
+
+- **disperse**: the zone is the source. Destinations come from the go menu ("go", proof "tap"); with an empty menu the main-role zone falls back to the "dispersal_angle" film draft. Slots: the crowded trigger's excess when the zone is at or above its crowded line, else 10% of the people there (at least 10, at most everyone).
+- **attract**: the zone is the destination. The source is the fullest other non-gate zone with at least 5 people within `max_walk_min` that has no open quest of the same kind and for which the destination option exists. A zone with terminals of kind bar, food or sponsor gets a "go"/"tap" quest with every funding option; any other zone gets a "film_the_festival"/"clip" quest. Slots: 10% of the source's people, at least 5, clamped by the destination's ceiling like every draft (`dest_limit`, sponsor budget). Unlike the automatic go menu it does not require the destination to be under `dest_available`: the organizer chose it; `dest_limit` still holds.
+- A manual request ignores the automatic cool-down after a close or reject (`KEY_GAP_S`, `REJECT_BLOCK_S`) but never duplicates an open quest: a second request is refused while any open quest takes people out of the zone (disperse) or toward it (attract) or holds the same source/kind/film type key.
+- A manual quest is never closed or rejected as `source_cleared` (the area may never have been crowded). All other closing rules and the checker's invariants apply unchanged.
+- A late language-model rewrite of a manual "attract" draft may change the funding but not the destination.

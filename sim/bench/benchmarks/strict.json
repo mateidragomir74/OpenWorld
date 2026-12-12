@@ -1,0 +1,113 @@
+{
+ "name": "strict",
+ "description": "Tighter bars, as a city safety office might set them: a 10 s crowded flag, 10% headcount error, idle bars within 45 s. Same estimators as 'organizer'. Set on 11 Dec before the first scoring run.",
+ "estimators": {
+  "gps": {
+   "window_s": 60,
+   "max_accuracy_m": 40,
+   "assign": "point",
+   "expansion": "site_total",
+   "assumed_share": 0.2,
+   "smooth_window": 1
+  },
+  "payments": {
+   "rule": "gap",
+   "idle_gap_s": 45,
+   "window_s": 120,
+   "idle_below_per_min": 1.0
+  }
+ },
+ "bars": [
+  {
+   "id": "gps_ranking",
+   "sensor": "gps",
+   "metric": "ranking_share",
+   "zones": [
+    "front",
+    "back"
+   ],
+   "phases": "all",
+   "min": 0.95,
+   "label": "Front and back in the right order at least 19 seconds in 20"
+  },
+  {
+   "id": "gps_front_error",
+   "sensor": "gps",
+   "metric": "mape_pct",
+   "zone": "front",
+   "phases": [
+    "hold"
+   ],
+   "max": 10,
+   "label": "Front-pen headcount within 10% while packed"
+  },
+  {
+   "id": "gps_back_error",
+   "sensor": "gps",
+   "metric": "mape_pct",
+   "zone": "back",
+   "phases": "all",
+   "max": 15,
+   "label": "Back-area headcount within 15% throughout"
+  },
+  {
+   "id": "gps_crowded_flag",
+   "sensor": "gps",
+   "metric": "crowded_lag_s",
+   "zone": "front",
+   "line_share": 0.85,
+   "packed_phase": "hold",
+   "max": 10,
+   "max_early_s": 10,
+   "label": "Crowded flag within 10 s of the truth, and not more than 10 s early"
+  },
+  {
+   "id": "gps_no_flicker",
+   "sensor": "gps",
+   "metric": "flicker_after_flag",
+   "zone": "front",
+   "line_share": 0.85,
+   "packed_phase": "hold",
+   "phases": [
+    "hold"
+   ],
+   "max": 0,
+   "label": "No flicker of the crowded flag while packed"
+  },
+  {
+   "id": "pay_enough_data",
+   "sensor": "payments",
+   "metric": "payments_per_bar",
+   "zones": [
+    "bar1",
+    "bar2"
+   ],
+   "min": 10,
+   "label": "At least 10 payments at each bar"
+  },
+  {
+   "id": "pay_idle_flag",
+   "sensor": "payments",
+   "metric": "idle_lag_s",
+   "zones": [
+    "bar1",
+    "bar2"
+   ],
+   "min_idle_s": 30,
+   "max": 45,
+   "label": "An emptied bar flagged idle within 45 s"
+  },
+  {
+   "id": "pay_false_idle",
+   "sensor": "payments",
+   "metric": "false_idle_s",
+   "zones": [
+    "bar1",
+    "bar2"
+   ],
+   "grace_s": 15,
+   "max": 0,
+   "label": "No idle flag while people queue (15 s grace)"
+  }
+ ]
+}

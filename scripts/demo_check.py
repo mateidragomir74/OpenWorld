@@ -3,7 +3,7 @@
   .venv/Scripts/python.exe scripts/demo_check.py <organizer_token> <join_token> [clip.mp4] [base_url]
 
 Start the server first (with the camera, so the crowded zone comes from the video):
-  .venv/Scripts/python.exe -m app.server --port 8765 --speed 10 --llm
+  .venv/Scripts/python.exe -m app.server --port 8765 --speed 10 --llm --site default
 Writes data/demo_check.json. Exit code 0 only if every step passed.
 """
 import json
@@ -47,7 +47,7 @@ def zone(s, zid):
 
 c.post(f"{BASE}/api/scenario/reset", params={"k": ORG})
 s = wait(lambda: (lambda x: x if x["camera"].get("available") and x["camera"].get("areas") and any(a.get("count") for a in x["camera"]["areas"]) else None)(snap()), 90)
-if step("1 camera gives a live count per area", s, s and ", ".join(f"{a['name']}: {a['count']} heads" for a in s["camera"]["areas"])):
+if step("1 camera gives a live count per area", s, s and ", ".join(f"{a['name']}: {a['count']} people" for a in s["camera"]["areas"])):
     f, b = zone(s, "main_front"), zone(s, "main_back")
     step("1 camera-driven zones are marked as camera, front is the crowded one",
          f["source"] == "camera" and b["source"] == "camera" and f["fill"] >= 0.85 and b["fill"] < f["fill"], f"front {f['fill']:.0%}, back {b['fill']:.0%}")
@@ -146,7 +146,7 @@ src = s["stats"]["source"]
 gap = src["fill_without_quests"] - src["fill_now"]
 step("4 the crowded zone reads lower with quests than without, at the same instant (simulated moves on top of the camera count)",
      src["moved_out"] > 0 and gap > 0, f"{src['fill_without_quests']:.1%} without quests, {src['fill_now']:.1%} with; {src['moved_out']} people moved out of {src['name']}")
-for sp in ("lumo", "fizzo"):
+for sp in ("heineken", "cocacola"):
     rec = c.get(f"{BASE}/api/sponsor/{sp}", params={"k": ORG})
     body = rec.json() if rec.status_code == 200 else {}
     step(f"6 sponsor receipt for {sp}", rec.status_code == 200, json.dumps({k: body.get(k) for k in ("visitors", "clips", "fees_total", "reward_cost", "cost_per_visit", "budget_left") if k in body})[:200])

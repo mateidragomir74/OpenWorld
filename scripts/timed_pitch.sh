@@ -7,7 +7,7 @@ mkdir -p data/work
 PORT=8766
 WPM=${1:-140}
 export JOIN_TOKEN=join-timed-pitch ORG_TOKEN=org-timed-pitch-12345678
-.venv/Scripts/python.exe -m app.server --port $PORT --speed 10 --llm > data/work/timed_pitch_server.log 2>&1 &
+.venv/Scripts/python.exe -m app.server --port $PORT --speed 10 --llm --site default > data/work/timed_pitch_server.log 2>&1 &
 stop_server() {
   powershell -NoProfile -Command "Get-NetTCPConnection -State Listen -LocalPort $PORT -ErrorAction SilentlyContinue | ForEach-Object { \$p = Get-CimInstance Win32_Process -Filter \"ProcessId=\$(\$_.OwningProcess)\"; if (\$p.CommandLine -match 'app\.server --port $PORT') { Stop-Process -Id \$p.ProcessId -Force } }" 2>/dev/null
 }

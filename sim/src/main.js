@@ -10,6 +10,8 @@ import { createCapture } from './capture.js';
 
 const q = new URLSearchParams(location.search);
 const MANUAL = q.get('manual') === '1';
+const FEED = q.get('feed') === '1';   // festival feed mode (feed.js): the page plays the festival for the app
+const SITE = q.get('site') === 'beachplease' ? 'beachplease' : 'default';
 const W = Number(q.get('w')) || 1920, H = Number(q.get('h')) || 1080;
 const BASE_EXPOSURE = 1.0;
 
@@ -105,14 +107,38 @@ function get() {
 }
 
 // ---------------------------------------------------------------- render
+// Draw the post-processed scene from `cam`. hi: an overview preset (clean image). advance: count this draw in the grain frame number.
+function drawView(cam, hi, advance = true) {
+  const bp = SITE === 'beachplease';
+  const expo = BASE_EXPOSURE * Math.pow(2, misc.exposure) * weather.exposureAuto * (bp ? (weather.bpExposure ?? 1) : 1);
+  const clean = (k) => (hi && !userSet.has(k)) ? 0 : misc[k];
+  post.render(scene, cam, { ao: misc.ao, bloom: misc.bloom * (0.6 + 0.9 * weather.nightness + 0.7 * weather.stage), exposure: expo, grain: clean('grain'), soft: clean('soft'), vignette: clean('vignette'), grade: bp ? (hi ? 0 : 0.35) : undefined, frame: advance ? frameNo++ : frameNo, bloomThreshold: 1.3 - 0.5 * weather.nightness });
+}
+// feed.js hooks in here: beforeDraw(T) runs after the frame is updated and before the user's view is drawn; true = it drew (shadow map is current)
+const hooks = { beforeDraw: null };
+// the feed camera pass: the same scene and look from the fixed feed camera, without the world labels (the user's view is drawn right after)
+const feedRig = FEED ? new CamRig(W / H, SITE) : null;
+if (feedRig) { feedRig.setAspect(W / H); feedRig.cam.layers.disableAll(); for (const l of [0, 1, 2]) feedRig.cam.layers.enable(l); }   // not layer 3: the quest highlight
+function drawFeedView(T) {
+  const lg = world.labelGroup, vis = lg ? lg.visible : false;
+  if (lg) lg.visible = false;
+  weather.update(T, feedRig.cam, misc.quality);
+  drawView(feedRig.cam, false, false);
+  weather.update(T, rig.cam, misc.quality);
+  if (lg) lg.visible = vis;
+}
+
 function renderFrame(alpha = 0) {
   if (barrierSite !== crowd.site) { world.buildBarriers(crowd.site); barrierSite = crowd.site; }
   const T = crowd.time + alpha * DT;
   people.update(crowd, alpha, T, crowd.params.energy, crowd.seed);
   weather.update(T, rig.cam, misc.quality);
   sun.position.copy(sun.position);
-  const expo = BASE_EXPOSURE * Math.pow(2, misc.exposure) * weather.exposureAuto;
-  post.render(scene, rig.cam, { ao: misc.ao, bloom: misc.bloom * (0.6 + 0.9 * weather.nightness + 0.7 * weather.stage), exposure: expo, grain: misc.grain, soft: misc.soft, vignette: misc.vignette, frame: frameNo++, bloomThreshold: 1.3 - 0.5 * weather.nightness });
+  const bp = SITE === 'beachplease', hi = bp && BP_HI.includes(rig.s.camPreset) && rig.s.camMode !== 'free';
+  const fed = hooks.beforeDraw ? hooks.beforeDraw(T) : false;
+  if (fed) renderer.shadowMap.autoUpdate = false;   // the feed pass just rendered the shadow map for this frame
+  drawView(rig.cam, hi);
+  if (fed) renderer.shadowMap.autoUpdate = true;
   lastRender.alpha = alpha;
 }
 
@@ -193,16 +219,33 @@ window.sim = sim;
 
 // ---------------------------------------------------------------- loop
 let acc = 0, lastT = performance.now(), fpsAcc = 0, fpsN = 0, hudT = 0, uiT = 0;
-function frame(now) {
-  const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
+// advance(now, draw): one step of the page (crowd steps in real time, optional render, HUD). Called by requestAnimationFrame, and in feed mode
+// also by the background clock below when rAF is not running (hidden, minimised or covered window).
+function advance(now, draw) {
+  const dt = Math.min(0.1, Math.max(0, (now - lastT) / 1000)); lastT = Math.max(lastT, now);
   if (!misc.paused) { acc += dt * misc.speed; let n = 0; while (acc >= DT && n++ < 6) { crowd.step(); acc -= DT; } if (acc > DT) acc = 0; }
-  renderFrame(misc.paused ? 0 : acc / DT);
+  if (draw) renderFrame(misc.paused ? 0 : acc / DT);
   fpsAcc += dt; fpsN++;
   if (fpsAcc > 0.5) { sim.stats.fps = fpsN / fpsAcc; sim.stats.ms = 1000 * fpsAcc / fpsN; fpsAcc = 0; fpsN = 0; }
   hudT += dt; uiT += dt;
   if (hudT > 0.25) { hudT = 0; document.getElementById('hud').textContent = hudText(); }
   if (uiT > 0.6) { uiT = 0; panel.refresh(get()); }
-  requestAnimationFrame(frame);
+}
+let lastRaf = performance.now(), lastBgDraw = 0;
+function frame(now) { lastRaf = performance.now(); advance(now, true); requestAnimationFrame(frame); }
+// Feed mode only: a Web Worker clock (worker timers are not throttled in background tabs, page timers are clamped to 1 s and later to 1 per
+// minute). Every ~66 ms it runs the page's step itself when rAF has been silent for 250 ms or the page is hidden; otherwise rAF does it, never both.
+const bgSubs = [];
+let bgActive = false;
+const isBackground = () => FEED && (document.hidden || performance.now() - lastRaf > 250);
+function startBgClock() {
+  let w; try { w = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 66);'], { type: 'text/javascript' }))); } catch (e) { console.warn('background clock unavailable', e); return; }
+  w.onmessage = () => {
+    const t = performance.now();
+    bgActive = isBackground();
+    if (bgActive) { const draw = t - lastBgDraw >= 120; if (draw) lastBgDraw = t; advance(t, draw); }   // about 8 renders per second, crowd stepped in real time
+    for (const f of bgSubs) f(t, bgActive);
+  };
 }
 function hudText() {
   const c = crowd.countsInPolygons(), z = crowd.zoneArea;
@@ -242,4 +285,7 @@ renderFrame(0);
 panel.refresh(get());
 document.getElementById('hud').textContent = hudText();
 window.simReady = true;
+if (!MANUAL && FEED) import('./feed.js').then(m => m.startFeed(sim, q, { THREE, scene, canvas, hooks, drawFeedView, W, H, onClock: (f) => bgSubs.push(f), isBackground }));   // feed mode replaces the app link
+else if (!MANUAL && (location.pathname.startsWith('/sim/') || q.get('link') === '1')) import('./applink.js').then(m => m.startLink(sim, q));
+if (!MANUAL && FEED) startBgClock();
 if (!MANUAL) requestAnimationFrame(frame);

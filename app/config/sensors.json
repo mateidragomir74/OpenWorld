@@ -1,0 +1,12 @@
+{
+  "run": "data/sim/evening",
+  "scenario": "sim/bench/scenarios/evening.json",
+  "zone_map": {"front": "main_front", "back": "main_back", "bar2": "bar_nord", "bar1": "bar_sud"},
+  "terminal_map": {"B2-1": "N1", "B2-2": "N2", "B2-3": "N3", "B1-1": "S1", "B1-2": "S2", "B1-3": "S3"},
+  "people_scale": 6.5,
+  "estimators": {
+    "gps": {"window_s": 60, "max_accuracy_m": 40, "assign": "point", "expansion": "site_total"},
+    "payments": {"rule": "gap", "idle_gap_s": 45, "window_s": 120}
+  },
+  "note": "SIMULATED replay of a crowd-simulator run (payments.csv and gps.csv), not live data. The simulated site is smaller than the festival map, so GPS people are multiplied by people_scale (6.5) for display. The replay loops: run time = simulated clock time modulo the run length. GPS is a second estimate only: it never drives the zone headcounts."
+}

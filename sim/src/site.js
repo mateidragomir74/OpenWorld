@@ -30,6 +30,88 @@ export const MAX_PEN_W = 30, MIN_PEN_W = 8, MAX_PEN_D = 13, MIN_PEN_D = 6;
 
 function seg(a, b, bunting = false, kind = 'barrier') { return { a, b, bunting, kind }; }
 
+// split barrier segments into collision pieces of at most 1.25 m
+function splitPieces(barriers) {
+  const pieces = [];
+  for (const s of barriers) {
+    const L = Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]), k = Math.max(1, Math.ceil(L / 1.25));
+    for (let i = 0; i < k; i++) {
+      pieces.push([s.a[0] + (s.b[0] - s.a[0]) * i / k, s.a[1] + (s.b[1] - s.a[1]) * i / k,
+        s.a[0] + (s.b[0] - s.a[0]) * (i + 1) / k, s.a[1] + (s.b[1] - s.a[1]) * (i + 1) / k]);
+    }
+  }
+  return pieces;
+}
+
+// bar queues: polyline of slots 0.62 m apart, slot 0 is served at the counter.
+// Serpentine lanes, 0.62 m between people along a lane, 1 m between lanes.
+function serpentine(name, y0, dy, xa, xb, lanes, serve) {
+  const slots = [];
+  for (let l = 0; l < lanes; l++) {
+    const y = y0 + dy * l, from = l % 2 === 0 ? xa : xb, to = l % 2 === 0 ? xb : xa, n = Math.floor(Math.abs(to - from) / 0.62);
+    for (let k = 0; k <= n; k++) slots.push([from + (to - from) * k / n, y]);
+  }
+  const xs = [xa, xb], m = 0.55, ylo = Math.min(y0, y0 + dy * (lanes - 1)) - m, yhi = Math.max(y0, y0 + dy * (lanes - 1)) + m;
+  return { name, slots, serve, poly: [[Math.min(...xs) - m, ylo], [Math.max(...xs) + m, ylo], [Math.max(...xs) + m, yhi], [Math.min(...xs) - m, yhi]] };
+}
+
+// What the crowd model needs to know about a site besides the pen-dependent geometry (read by crowd.js; no site constants live there).
+//   area: where people can be (neighbour and collider grids); clamp: position limits; back/backBox/backSample/backH/backFenced: the back zone
+//   (polygon, its bounding box, the box homes are drawn from, depth for the density gradient, whether a fence runs around it);
+//   blobCount [front, back]: clump blobs per zone; sitArea: where sitting groups form; sideRects: where side people stand and stroll;
+//   limits: caps on the sliders; spawn/exit: where people arrive and leave; performers + performerElev: the six on the stage deck;
+//   stage: stage deck rect; anchors: who is picked first when people are sent somewhere; questAnchor: the sides' point for quest walks;
+//   geo: GPS origin {lat, lon, bearing_deg} or null (sensors.js uses its own default); defaults: starting params (empty: Crowd's own).
+const DEFAULT_DEF = {
+  name: 'default',
+  area: [-64, -52, 48, 18], clamp: [-62, -51, 46, 16],
+  penLimits: { minW: 8, maxW: 30, minD: 6, maxD: 13 },
+  back: BACK_POLY, backFenced: true, backBox: [-16, -34, 16, -14], backSample: [-15.6, -33.6, 15.6, -14.5], backH: 20,
+  blobCount: [26, 34], sitArea: [-13, -32.5, 13, -21.5], sideRects: SIDE_RECTS,
+  limits: { front: 1200, back: 1200, total: 4600 },      // total: 4800 (the crowd's capacity) - 200
+  spawn: { x: 0, y: -46.5, jx: 4, jy: 1.5 }, exit: [0, -47.5],
+  performers: [[-5, 3.6], [-2.2, 4.6], [3.3, 4.3], [-4.6, 6.2], [5.8, 3.4], [0.2, 3.0]], performerElev: 1.5,
+  stage: [STAGE.x0, STAGE.y0, STAGE.x1, STAGE.y1],
+  anchors: { back: [0, -20], bar1: [14, -6], bar2: [18, -19], side: [0, -38], out: [0, -46], sideFromFront: [14, -10], sideFromBack: [18, -24], sideFromOther: [0, -46] },
+  questAnchor: [0, -38],
+  geo: null, defaults: {},
+};
+const BP_S = BP.sim;
+const BP_DEF = {
+  name: 'beachplease',
+  area: BP_S.area, clamp: [BP_S.area[0] + 2, BP_S.area[1] + 1, BP_S.area[2] - 2, BP_S.area[3] - 2],
+  penLimits: { minW: BP_S.pen.min_w, maxW: BP_S.pen.max_w, minD: BP_S.pen.min_d, maxD: BP_S.pen.max_d },
+  back: BP_S.back, backFenced: false, backBox: [-40, -88, 40, -64], backSample: [-39.6, -87.6, 39.6, -64.5], backH: 24,
+  blobCount: [60, 50], sitArea: BP_S.sit_area, sideRects: BP_S.side_rects,
+  limits: { ...BP_S.limits },
+  spawn: { x: BP_S.entrance[0], y: BP_S.entrance[1], jx: 4, jy: 1.5 }, exit: [BP_S.entrance[0], BP_S.entrance[1] - 1],
+  performers: BP_S.performers, performerElev: BP.stage.deck_h,
+  stage: BP.stage.deck,
+  anchors: { back: [0, -76], bar1: [BP_S.counters[0].cx - 4.5, BP_S.counters[0].cy + 5.6], bar2: [BP_S.counters[1].cx + 13, BP_S.counters[1].cy + 9], side: [0, -130], out: BP_S.entrance, sideFromFront: [30, -25], sideFromBack: [45, -76], sideFromOther: BP_S.entrance },
+  questAnchor: [0, -130],
+  geo: { lat: BP.geo.lat, lon: BP.geo.lon, bearing_deg: BP.geo.bearing_y_deg }, defaults: { ...BP_S.defaults },
+  // Organic crowd shapes (read by crowd.js _orgBack / _orgPen / _orgSide; absent on the default site, whose crowd is unchanged). Zone polygons stay as they are:
+  // only where people stand inside them changes.
+  //   back: each edge retreats from the zone box by [base, amplitude, noise id] metres along its length, so the outline is ragged and the two ends differ;
+  //     soft: edge fade width; patch: size of thick/thin patches [x, y]; lo/hi: patch density range; tilt: left/right slope (negative: thinner on the left; x is the site's x, so left is -x)
+  //   pen: tilt (positive: denser on the +x side), a thin corner (centre as a share of half width and depth, radii likewise, strength), patch size and range
+  //   side: loose groups: big/small noise scale, lo: floor, at/span: where the clump threshold sits, rectWeights: extra weight per side rect
+  //   pickBias: metres of extra distance a person in a thin patch is given when people are picked to leave a zone
+  organic: {
+    back: { scale: 9, soft: 2.5, patch: [13, 8], lo: 0.12, hi: 1.7, tilt: -0.35,
+      left: [8, 16, 1], right: [0.5, 10, 2], near: [0.5, 8, 3], far: [0.5, 9, 4] },
+    pen: { tilt: 0.55, corner: [-0.55, 0.85], cornerR: [0.55, 0.3], cornerThin: 0.85, patch: 7, lo: 0.55, hi: 1.35 },
+    side: { big: 16, small: 5, lo: 0.04, at: 0.4, span: 0.3, rectWeights: [1.0, 0.45, 0.8, 0.55] },
+    pickBias: 5,
+  },
+};
+export const SITE_NAMES = ['default', 'beachplease'];
+export function siteDef(name = 'default') {
+  if (name === 'default') return DEFAULT_DEF;
+  if (name === 'beachplease') return BP_DEF;
+  throw new Error(`unknown site "${name}"; sites are ${SITE_NAMES.join(', ')}`);
+}
+
 // Everything that depends on the pen size.
 export function buildSite(penW = 16, penD = 13) {
   penW = Math.min(MAX_PEN_W, Math.max(MIN_PEN_W, penW));

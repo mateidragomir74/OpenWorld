@@ -7,9 +7,20 @@ import re
 import time
 
 from app.quests.drafting import BODY_MAX, TITLE_MAX
+from app.core.world import DEFAULT_ROLES
 from app.ui_state import clock_label, load_config, parse_edits
 
 CAMERA_NOTE = "fake"
+
+# Canned sponsors for the fake screens only (same values as app/config/festival.json after the quest-choice change).
+FAKE_SPONSORS = [
+    {"id": "heineken", "name": "Heineken", "zone_id": None, "funds_kinds": ["bar"], "fee_per_visitor": 3.0,
+     "reward": {"kind": "perk", "label": "A Heineken at the bar, ID checked", "cost": 12.0}},
+    {"id": "cocacola", "name": "Coca-Cola", "zone_id": "sponsor_wall", "funds_kinds": ["food"], "fee_per_visitor": 4.0,
+     "reward": {"kind": "merch", "label": "A free Coca-Cola", "cost": 2.5}},
+    {"id": "lumo", "name": "Lumo Mobile", "zone_id": None, "funds_kinds": ["bar", "food"], "fee_per_visitor": 2.0,
+     "reward": {"kind": "perk", "label": "A free soft drink, courtesy of Lumo", "cost": 6.0}},
+]
 
 
 class FakeBackend:
@@ -78,14 +89,21 @@ class FakeBackend:
         return {"ok": True}
 
     # ------------------------------------------------------------------ drafting
+    def _sponsor_for(self, dest: str) -> dict | None:
+        z = self.zones[dest]
+        return next((sp for sp in FAKE_SPONSORS if sp["zone_id"] == dest or z["kind"] in sp["funds_kinds"]), None)
+
     def _tiers_for(self, dest: str) -> list[dict]:
         z = self.zones[dest]
-        sp = next((s for s in self.config["sponsors"] if s["zone_id"] == dest), None)
+        sp = self._sponsor_for(dest)
         if sp:
             r = sp["reward"]
-            return [{"label": r["label"], "kind": r["kind"], "cost": r["cost"], "funded_by": f"sponsor:{sp['id']}",
-                     "funded_by_name": sp["name"]}] * 1 + [{"label": "Two cans of Fizzo", "kind": "merch", "cost": 5.0,
-                                                            "funded_by": f"sponsor:{sp['id']}", "funded_by_name": sp["name"]}]
+            tiers = [{"label": r["label"], "kind": r["kind"], "cost": r["cost"], "funded_by": f"sponsor:{sp['id']}",
+                      "funded_by_name": sp["name"]}]
+            if sp["id"] == "cocacola":
+                tiers.append({"label": "Two cans of Coca-Cola", "kind": "merch", "cost": 5.0, "funded_by": "sponsor:cocacola",
+                              "funded_by_name": sp["name"]})
+            return tiers
         rs = self.config["venue_rewards"].get(z["kind"], self.config["venue_rewards"]["bar"])
         return [dict(r, funded_by=f"venue:{dest}", funded_by_name=z["name"]) for r in rs]
 
@@ -99,20 +117,26 @@ class FakeBackend:
         self.quests[q["id"]] = q
         return q
 
-    def _draft_go(self, src: str, dest: str, why: str):
+    def _draft_go(self, src: str, dest: str, why: str, reason_text: str | None = None, slots: int | None = None, manual: bool = False):
         d = self.zones[dest]
         free = d["capacity"] * self.th["dest_available"] - d["occ"]
-        slots = int(max(10, min(self.th["max_slots"], free * self.th["slot_share_of_free_capacity"])))
+        slots = slots or int(max(10, min(self.th["max_slots"], free * self.th["slot_share_of_free_capacity"])))
         tiers = self._tiers_for(dest)
-        sp = next((s for s in self.config["sponsors"] if s["zone_id"] == dest), None)
+        sp = self._sponsor_for(dest)
         walk = self._walk(src, dest)
+        pct = round(self._fill(dest) * 100)
+        funder = sp["name"] if sp else "The festival"
+        reason = reason_text or (f"Closest place with room: {walk} min, {pct}% full. {funder} pays." if (self.qn + 1) % 2 else
+                                 f"{d['name']} has room ({pct}% full, {walk} min) and {funder} covers the reward.")
+        reason = reason[:120]
         base = f"{d['name']} is {walk} min away and nearly empty."
         title = {"bar": f"A quieter round at {d['name']}", "food": f"Skip the line, eat at {d['name']}"}.get(d["kind"], f"Try {d['name']}")
         body = f"{base} Walk over and tap your wristband to claim: {tiers[0]['label']}."
         variants = {t: {"title": title[:40], "body": f"{t.capitalize()} fan? {body}"[:140]} for t in self.config["tastes"]}
         self._new_quest(kind="go", proof="tap", source=src, dest=dest, title=title[:40], body=body[:140],
                         tiers=tiers, slots=slots, sponsor=sp["name"] if sp else None, fee=sp["fee_per_visitor"] if sp else 0.0,
-                        variants=variants, why=why, window=self.th["offer_window_s"])
+                        variants=variants, why=why, window=self.th["offer_window_s"],
+                        reason=reason, option_id=f"{dest}:{sp['id'] if sp else 'venue'}", manual=manual)
         self._drafted_once.add(src)
 
     def _draft_film(self, film_type: str, src: str, dest: str):
@@ -124,7 +148,7 @@ class FakeBackend:
         tiers = [{"label": "Your clip on the main screen", "kind": "status", "cost": 0.0, "funded_by": "organizer", "funded_by_name": "Organizer"},
                  {"label": "Front rail, and meet the artist after", "kind": "access", "cost": 0.0, "funded_by": "organizer", "funded_by_name": "Organizer"}]
         self._new_quest(kind="film", film_type=film_type, proof="clip", source=src, dest=dest, title=copy[0], body=copy[1],
-                        tiers=tiers, slots=40, variants={}, why="film", window=self.th["offer_window_s"])
+                        tiers=tiers, slots=40, variants={}, why="film", reason=f"Set ending at {d['name']}: a clip now fills the screen.", option_id=None, window=self.th["offer_window_s"])
 
     def _auto_draft(self):
         open_src = {q["source"] for q in self.quests.values() if q["status"] in ("draft", "active") and q["kind"] == "go"}
@@ -137,6 +161,55 @@ class FakeBackend:
             cands.sort(key=lambda c: (not self._is_idle(c[1]), self.zones[c[1]]["kind"] != "bar", c[0]))
             if cands:
                 self._draft_go(zid, cands[0][1], "crowded")
+
+    def suggest_mode(self, zid: str) -> str:
+        """"disperse" at or above half of the crowded line, else "attract" (same rule as QuestEngine.suggest_mode)."""
+        return "disperse" if self._fill(zid) >= 0.5 * self.th["crowded"] else "attract"
+
+    def draft_for(self, zone_id, mode=None):
+        """Organizer asked for a quest at an area (same replies as RealBackend.draft_for), with this demo's canned data."""
+        no = lambda text: {"ok": False, "reason": text}
+        if zone_id not in self.zones:
+            return no("That area is not on the map.")
+        mode = mode or self.suggest_mode(zone_id)
+        if mode not in ("disperse", "attract"):
+            return no("Ask either to disperse the crowd or to bring a crowd.")
+        z = self.zones[zone_id]
+        open_ = [q for q in self.quests.values() if q["status"] in ("draft", "active")]
+        if any((q["source"] if mode == "disperse" else q["dest"]) == zone_id and q["source"] != q["dest"] for q in open_):
+            return no("A quest for this area is already waiting or running.")
+        fill = f"{self._fill(zone_id):.2f}"
+        before = set(self.quests)
+        if mode == "disperse":
+            cands = sorted((self._fill(d), d) for d in self.zones if d != zone_id and self._walk(zone_id, d) <= self.th["max_walk_min"]
+                           and self._fill(d) < self.th["dest_limit"] and self.zones[d]["kind"] in ("bar", "food", "sponsor"))
+            if not cands or z["occ"] < 1:
+                return no(f"No quiet place near {z['name']} has room for these people right now.")
+            dest = cands[0][1]
+            occ = max(0, round(z["occ"]))
+            self._draft_go(zone_id, dest, "organizer", f"You asked to thin out {z['name']} ({fill} full): {self.zones[dest]['name']} is {self._walk(zone_id, dest)} min away.",
+                           slots=min(occ, max(10, round(0.10 * occ))), manual=True)
+        else:
+            if self._fill(zone_id) >= self.th["dest_limit"]:
+                return no(f"{z['name']} is already too full to bring more people in.")
+            srcs = sorted(((-self._fill(s), s) for s, sz in self.zones.items() if s != zone_id and sz["kind"] != "gate"
+                           and sz["occ"] >= 5 and self._walk(s, zone_id) <= self.th["max_walk_min"]))
+            if not srcs:
+                return no(f"Nobody is within a {int(self.th['max_walk_min'])} minute walk of {z['name']} to invite.")
+            src = srcs[0][1]
+            slots = max(5, round(0.10 * max(0, round(self.zones[src]["occ"]))))
+            why = f"You asked for a crowd at {z['name']} ({fill} full): {self.zones[src]['name']} is {self._walk(src, zone_id)} min away."
+            if z["terminals"] and z["kind"] in ("bar", "food", "sponsor"):
+                self._draft_go(src, zone_id, "organizer", why, slots=slots, manual=True)
+            else:
+                tiers = [{"label": "Your clip on the main screen", "kind": "status", "cost": 0.0, "funded_by": "organizer", "funded_by_name": "Organizer"}]
+                self._new_quest(kind="film", film_type="film_the_festival", proof="clip", source=src, dest=zone_id,
+                                title="Film the festival, not the stage",
+                                body=f"{z['name']} is quiet right now. Walk {self._walk(src, zone_id)} min, film the vibe there and upload your clip.",
+                                tiers=tiers, slots=slots, variants={}, why="organizer", reason=why[:120], option_id=None,
+                                window=self.th["offer_window_s"], manual=True)
+        qid = next(i for i in self.quests if i not in before)
+        return {"ok": True, "quest_id": qid, "mode": mode}
 
     # ------------------------------------------------------------------ taps
     def _rate(self, zid):
@@ -197,7 +270,7 @@ class FakeBackend:
             self._close(q, "filled")
         elif left <= 0:
             self._close(q, "expired")
-        elif q["kind"] == "go" and self._fill(q["source"]) <= self.th["cleared"]:
+        elif q["kind"] == "go" and not q.get("manual") and self._fill(q["source"]) <= self.th["cleared"]:
             self._close(q, "source_cleared")
         elif q["kind"] == "go" and self._fill(q["dest"]) >= self.th["dest_limit"]:
             self._close(q, "dest_filling")
@@ -280,6 +353,7 @@ class FakeBackend:
             "tier_index": q["tier_index"], "slots": q["slots"], "accepted": len(q["accepted"]), "completed": len(q["completed"]),
             "seconds_left": left, "funded_by": q["sponsor"] or q["tiers"][q["tier_index"]]["funded_by_name"],
             "sponsor": q["sponsor"], "fee_per_visitor": q["fee"], "drafted_by": q["drafted_by"],
+            "reason": q.get("reason", ""), "option_id": q.get("option_id"),
             "closed_reason": q["closed_reason"], "source_fill_at_approval": q["src_fill"],
             "approved_ago_s": None if q["approved_at"] is None else self._real(self.t - q["approved_at"]),
             "simulated": any(f.startswith("s") for f in q["accepted"]),
@@ -295,13 +369,13 @@ class FakeBackend:
             occ = max(0, round(z["occ"]))
             zones.append({
                 "id": zid, "name": z["name"], "kind": z["kind"], "capacity": z["capacity"], "occupancy": occ,
-                "fill": round(occ / z["capacity"], 3), "crowded": occ / z["capacity"] >= th["crowded"], "shape": z["shape"],
+                "fill": round(occ / z["capacity"], 3), "crowded": occ / z["capacity"] >= th["crowded"], "suggest": self.suggest_mode(zid), "shape": z["shape"],
                 "source": "simulated", "simulated": True, "camera_key": z["camera_key"],
                 "idle": self._is_idle(zid), "tap_rate": round(self.tap_now[zid], 2) if zid in self.tap_now else None,
                 "terminals": len(z["terminals"]),
             })
         taps = [{"zone_id": zid, "name": self.zones[zid]["name"], "rate": round(self.tap_now.get(zid, 0), 2),
-                 "idle": self._is_idle(zid), "history": h, "simulated": True} for zid, h in self.tap_hist.items()]
+                 "idle": self._is_idle(zid), "history": h, "simulated": True, "source": "simulated"} for zid, h in self.tap_hist.items()]
         qs = [self._quest_out(q) for q in self.quests.values()]
         movers = []
         for q in self.quests.values():
@@ -324,9 +398,9 @@ class FakeBackend:
         started = [q for q in self.quests.values() if q["src_fill"] is not None and q["source"] == self.watch_zone]
         return {
             "type": "snapshot", "mode": "fake", "festival": cfg["festival"], "t": self.t, "clock": clock_label(self.t),
-            "speed": self.speed, "map": cfg["map"], "zones": zones,
+            "speed": self.speed, "map": cfg["map"], "roles": dict(DEFAULT_ROLES), "feed": {"available": False, "simulated": True}, "zones": zones,
             "camera": {"available": False, "fps": None, "total": None, "areas": []},
-            "taps": taps,
+            "taps": taps, "gps": {"available": False},
             "quests": {"drafts": [q for q in qs if q["status"] == "draft"], "active": [q for q in qs if q["status"] == "active"],
                        "closed": [q for q in qs if q["status"] in ("closed", "rejected")][::-1][:12]},
             "movers": movers,
