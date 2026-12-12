@@ -7,9 +7,11 @@ import { CamRig, CAM_PRESETS } from './camera.js';
 import { Post } from './post.js';
 import { Panel, SCHEMA } from './ui.js';
 import { createCapture } from './capture.js';
+import { CROWD_KEYS } from './scenario.js';
 
 const q = new URLSearchParams(location.search);
 const MANUAL = q.get('manual') === '1';
+const SITE = q.get('site') === 'beachplease' ? 'beachplease' : 'default';
 const W = Number(q.get('w')) || 1920, H = Number(q.get('h')) || 1080;
 const BASE_EXPOSURE = 1.0;
 
@@ -19,7 +21,9 @@ canvas.width = W; canvas.height = H;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', alpha: false, stencil: false });
 renderer.setPixelRatio(1); renderer.setSize(W, H, false);
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
-renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.0; renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = SITE === 'beachplease' ? THREE.NeutralToneMapping : THREE.AgXToneMapping;   // flat map colours keep their saturation with the neutral curve renderer.toneMappingExposure = 1.0; renderer.outputColorSpace = THREE.SRGBColorSpace;
+const BP_HI = ['plan', 'aerial', 'site'];   // overview presets of the big site: clean image, no vignette / softness / grain / grade unless asked
+const userSet = new Set();
 const gl = renderer.getContext(); const dbg = gl.getExtension('WEBGL_debug_renderer_info');
 const GPU = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
 
@@ -27,11 +31,11 @@ const scene = new THREE.Scene();
 const sun = new THREE.DirectionalLight(0xffffff, 3);
 sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; sun.shadow.radius = 2.2;
 scene.add(sun, sun.target);
-const world = new World(scene);
+const world = new World(scene, SITE);
 const weather = new Weather(renderer, scene, world, sun);
-const rig = new CamRig(W / H);
+const rig = new CamRig(W / H, SITE);
 const post = new Post(renderer, W, H);
-const crowd = new Crowd({ seed: Number(q.get('seed')) || 7 });
+const crowd = new Crowd({ seed: Number(q.get('seed')) || 7, site: SITE });
 const people = new People(scene, 4800);
 let barrierSite = null;
 rig.cam.layers.enableAll();   // 0 world, 1 people, 2 sky / rain / light beams (left out of the id pass)
@@ -58,10 +62,10 @@ function idPass() {
 const MAXID = 5300;
 
 // ---------------------------------------------------------------- state outside the crowd / camera / weather modules
-const misc = { speed: 1, paused: false, share: 0.5, exposure: 0, grain: 1, soft: 1, vignette: 1, bloom: 0.12, ao: 1, quality: 'full', weather: 'clear' };
-const CROWD_KEYS = ['front', 'back', 'total', 'barFill', 'clump', 'energy', 'penW', 'penD', 'transferTime', 'rush'];
+const misc = { speed: 1, paused: false, share: 0.5, exposure: 0, grain: 1, soft: 1, vignette: 1, bloom: 0.12, ao: 1, quality: 'full', weather: 'clear', labels: SITE === 'beachplease' && !MANUAL };
+// CROWD_KEYS (which sim.set keys go to the crowd model) is shared with the headless runner: src/scenario.js
 const WEATHER_KEYS = ['sunEl', 'sunAz', 'cloud', 'haze', 'fog', 'rain', 'wind', 'stageLights'];
-const CAM_KEYS = ['camPreset', 'camMode', 'camH', 'camDist', 'camPitch', 'lens', 'camX', 'orbitTx', 'orbitTy', 'orbitTz', 'orbitDist', 'orbitAz', 'orbitEl'];
+const CAM_KEYS = ['camPreset', 'camMode', 'camH', 'camDist', 'camPitch', 'lens', 'camX', 'camYaw', 'orbitTx', 'orbitTy', 'orbitTz', 'orbitDist', 'orbitAz', 'orbitEl'];
 let frameNo = 0, lastRender = { alpha: 0 };
 
 function applyQuality(qv) {
@@ -87,7 +91,9 @@ function set(p) {
     else if (k === 'seed') cr.seed = Number(v);
     else if (WEATHER_KEYS.includes(k)) { w[k] = Number(v); }
     else if (CAM_KEYS.includes(k)) c[k] = ['camPreset', 'camMode'].includes(k) ? v : Number(v);
+    else if (k === 'labels') { misc.labels = v === 'all' ? 'all' : (v === true || v === 'true' || v === 1 || v === '1'); world.setLabels(misc.labels); }
     else if (k in misc) {
+      if (['vignette', 'soft', 'grain'].includes(k)) userSet.add(k);
       if (typeof misc[k] === 'boolean') misc[k] = v === true || v === 'true' || v === 1 || v === '1';
       else if (typeof misc[k] === 'number') misc[k] = Number(v); else misc[k] = v;
       if (k === 'quality') applyQuality(misc.quality);
@@ -101,7 +107,7 @@ function set(p) {
 
 function get() {
   const pend = {}; for (const q of crowd.pending) Object.assign(pend, q.params);   // requested values show immediately; they apply at the next step boundary
-  return { ...crowd.params, seed: crowd.seed, ...pend, ...misc, ...weather.state, ...rig.s, orbitAz: rig.s.orbitAz, effectiveTotal: pend.total ?? crowd.params.total };
+  return { site: SITE, ...crowd.params, seed: crowd.seed, ...pend, ...misc, ...weather.state, ...rig.s, orbitAz: rig.s.orbitAz, effectiveTotal: pend.total ?? crowd.params.total };
 }
 
 // ---------------------------------------------------------------- render
@@ -109,10 +115,13 @@ function renderFrame(alpha = 0) {
   if (barrierSite !== crowd.site) { world.buildBarriers(crowd.site); barrierSite = crowd.site; }
   const T = crowd.time + alpha * DT;
   people.update(crowd, alpha, T, crowd.params.energy, crowd.seed);
+  if (SITE === 'beachplease') { const s = rig.s; weather.focus = s.camMode === 'free' && s.orbitDist < 260 ? { x: s.orbitTx, y: s.orbitTy, r: Math.min(130, Math.max(60, s.orbitDist * 0.9)) } : null; world.updateLabels(rig.cam); }
   weather.update(T, rig.cam, misc.quality);
   sun.position.copy(sun.position);
-  const expo = BASE_EXPOSURE * Math.pow(2, misc.exposure) * weather.exposureAuto;
-  post.render(scene, rig.cam, { ao: misc.ao, bloom: misc.bloom * (0.6 + 0.9 * weather.nightness + 0.7 * weather.stage), exposure: expo, grain: misc.grain, soft: misc.soft, vignette: misc.vignette, frame: frameNo++, bloomThreshold: 1.3 - 0.5 * weather.nightness });
+  const bp = SITE === 'beachplease', hi = bp && BP_HI.includes(rig.s.camPreset) && rig.s.camMode !== 'free';
+  const expo = BASE_EXPOSURE * Math.pow(2, misc.exposure) * weather.exposureAuto * (bp ? (weather.bpExposure ?? 1) : 1);
+  const clean = (k) => (hi && !userSet.has(k)) ? 0 : misc[k];
+  post.render(scene, rig.cam, { ao: misc.ao, bloom: misc.bloom * (0.6 + 0.9 * weather.nightness + 0.7 * weather.stage), exposure: expo, grain: clean('grain'), soft: clean('soft'), vignette: clean('vignette'), grade: bp ? (hi ? 0 : 0.35) : undefined, frame: frameNo++, bloomThreshold: 1.3 - 0.5 * weather.nightness });
   lastRender.alpha = alpha;
 }
 
@@ -137,7 +146,7 @@ function truth(opts = {}) {
     let vpx = null, hpx = null, hv = null;
     if (idp) { const id = people.rowOf[i] + 1; vpx = idp.vis[id]; hpx = idp.head[id]; hv = hpx >= HEAD_MIN_PX; if (zi > 0) { if (hv) zvis[zi]++; if (vpx > 0) zbody[zi]++; } }
     out.push({ id: crowd.uid[i], zone: ZONE_NAMES[zi], assigned: ZONE_NAMES[crowd.zone[i]], x: +x.toFixed(3), y: +y.toFixed(3), state: stateName(i), role: crowd.steward[i] === 2 ? 'performer' : crowd.steward[i] ? 'steward' : 'visitor', height_m: +h.toFixed(3),
-      feet: { u: +f.u.toFixed(5), v: +f.v.toFixed(5) }, head: { u: +hd.u.toFixed(5), v: +hd.v.toFixed(5) }, in_frame: f.inFront && f.u >= 0 && f.u <= 1 && f.v >= 0 && f.v <= 1, visible_px: vpx, head_px: hpx, head_visible: hv });
+      feet: { u: +f.u.toFixed(5), v: +f.v.toFixed(5) }, head: { u: +hd.u.toFixed(5), v: +hd.v.toFixed(5) }, in_frame: f.inFront && f.u >= 0 && f.u <= 1 && f.v >= 0 && f.v <= 1, visible_px: vpx, head_px: hpx, head_visible: hv, quest: crowd.questOf(i) });
   }
   if (idp) for (const z of zones) { z.visible = zvis[z.id]; z.visible_body = zbody[z.id]; }
   return { step: crowd.stepCount, time_s: crowd.time, total: out.length, camera: { mode: rig.s.camMode, preset: rig.s.camPreset }, zones, people: out };
@@ -158,8 +167,10 @@ const sim = {
   render() { renderFrame(lastRender.alpha); },
   truth, zones,
   surge(share = misc.share) { crowd.surge(share); }, disperse(share = misc.share) { crowd.disperse(share); },
+  quest(o) { return crowd.quest(o); }, quests() { return crowd.questStatus(); },
   action(a) {
     if (a === 'surge') this.surge(); else if (a === 'disperse') this.disperse();
+    else if (a === 'quest') this.quest({ from: 'back', to: 'bar1', offered: 120, name: 'free drink at bar 1' });
     else if (a === 'copy') { const s = JSON.stringify(this.scenario(), null, 1); (navigator.clipboard?.writeText(s) || Promise.reject()).catch(() => { const t = document.createElement('textarea'); t.value = s; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }); }
     else if (a === 'save') { const a2 = document.createElement('a'); a2.href = this.capture(); a2.download = 'crowd_frame.jpg'; a2.click(); }
   },
@@ -206,13 +217,14 @@ function frame(now) {
 }
 function hudText() {
   const c = crowd.countsInPolygons(), z = crowd.zoneArea;
-  return [`fps ${sim.stats.fps.toFixed(0)}   ${sim.stats.ms.toFixed(1)} ms`,
+  return [...(sim.link ? [sim.link.line] : []), `fps ${sim.stats.fps.toFixed(0)}   ${sim.stats.ms.toFixed(1)} ms`,
     `people on site ${crowd.active}`,
     `front pen  ${String(c[1]).padStart(4)}  ${(c[1] / z[1]).toFixed(2)} /m2`,
     `back area  ${String(c[2]).padStart(4)}  ${(c[2] / z[2]).toFixed(2)} /m2`,
     `bar queues ${String(c[3] + c[4]).padStart(4)}`,
     `elsewhere  ${String(c[0]).padStart(4)}`,
-    `target ${crowd.tgt[1]} / ${crowd.tgt[2]}   t ${crowd.time.toFixed(1)} s`].join('\n');
+    `target ${crowd.tgt[1]} / ${crowd.tgt[2]}   t ${crowd.time.toFixed(1)} s`,
+    ...crowd.questStatus().slice(-3).map(q => `quest ${q.id}${q.name ? ' "' + q.name.slice(0, 28) + '"' : ''} ${q.from}>${q.to}${q.ended ? ' (ended)' : ''}: offered ${q.offered}, deciding ${q.pending}, said no ${q.declined}, yes ${q.accepted} (walking ${q.walking}, there ${q.arrived + q.served}, no-show ${q.noshow}${q.full ? `, queue full ${q.full}` : ''})`)].join('\n');
 }
 
 // ---------------------------------------------------------------- pointer (free view)
@@ -224,9 +236,9 @@ canvas.addEventListener('pointerup', () => { drag = null; });
 canvas.addEventListener('wheel', e => { if (rig.s.camMode !== 'free') return; e.preventDefault(); rig.zoom(e.deltaY > 0 ? 1.1 : 0.91); }, { passive: false });
 
 // ---------------------------------------------------------------- start
-const panel = new Panel(document.getElementById('panel'), sim);
+const panel = new Panel(document.getElementById('panel'), sim, SITE);
 const initial = {};
-for (const [k, v] of q.entries()) { if (['manual', 'w', 'h'].includes(k)) continue; initial[k] = isNaN(Number(v)) || v === '' ? v : Number(v); }
+for (const [k, v] of q.entries()) { if (['manual', 'w', 'h', 'site'].includes(k)) continue; initial[k] = isNaN(Number(v)) || v === '' ? v : Number(v); }
 // weather first, then the rest
 if (initial.weather) { set({ weather: initial.weather }); delete initial.weather; }
 applyQuality(misc.quality);
@@ -241,5 +253,8 @@ weather.recompute();
 renderFrame(0);
 panel.refresh(get());
 document.getElementById('hud').textContent = hudText();
+world.setLabels(misc.labels);
+if (world.groundReady) { await world.groundReady; renderFrame(0); }
 window.simReady = true;
+if (!MANUAL && (location.pathname.startsWith('/sim/') || q.get('link') === '1')) import('./applink.js').then(m => m.startLink(sim, q));
 if (!MANUAL) requestAnimationFrame(frame);

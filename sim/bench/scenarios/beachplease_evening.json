@@ -1,0 +1,36 @@
+{
+ "name": "beachplease_evening",
+ "description": "Ten simulated minutes on the real Beach, Please! 2026 ground (site beachplease, true scale): a calm field with both bars serving, a surge from the back block into the 40 x 46 m front pen, a packed hold, dispersal to the two bar queues (bar 1 by the VIP building, bar 2 at the east of the field), then the crowd thins back to the field. Walks are about 100 m, so phases are longer than in evening.json. Phase lengths can be changed (headless --phase hold=300, or --scale 2) and every event moves with its phase.",
+ "site": "beachplease",
+ "seed": 7,
+ "capture_fps": 10,
+ "steps_per_second": 30,
+ "phases": [
+  { "name": "calm", "duration_s": 120 },
+  { "name": "surge", "duration_s": 90 },
+  { "name": "hold", "duration_s": 150 },
+  { "name": "dispersal", "duration_s": 150 },
+  { "name": "wind_down", "duration_s": 90 }
+ ],
+ "initial": {
+  "front": 900,
+  "back": 1500,
+  "total": 3600,
+  "energy": 0.5,
+  "clump": 0.6,
+  "rush": 1.0,
+  "transferTime": 6
+ },
+ "timeline": [
+  { "phase": "calm", "at_s": 0, "set": { "barFill": 14 }, "note": "starts the steady flow of people to the bar queues (the crowd model moves people only after a control change)" },
+  { "phase": "surge", "at_s": 0, "set": { "front": 2000, "back": 700, "rush": 1.6, "transferTime": 2 } },
+  { "phase": "dispersal", "at_s": 0, "set": { "rush": 1.2 } },
+  { "phase": "dispersal", "at_s": 0, "action": "disperse", "share": 0.25 },
+  { "phase": "wind_down", "at_s": 0, "set": { "front": 1100, "back": 1300, "rush": 1.0 } }
+ ],
+ "sensors": {
+  "seed": null,
+  "truth_hz": 1,
+  "note": "everything else (payments, GPS error model) is the default; the GPS origin comes from the site (BP.geo)"
+ }
+}

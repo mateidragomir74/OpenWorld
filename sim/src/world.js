@@ -3,7 +3,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { STAGE, TENTS, BAR_COUNTERS, TOWERS, PALMS } from './site.js';
+import { BP } from './site_bp_data.js';
 
+export const BP_ACCENT = '#ffa01a';
 const col = (h) => new THREE.Color(h);
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _e = new THREE.Euler();
 
@@ -117,8 +119,8 @@ function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>>
 
 // ---------------------------------------------------------------- the world
 export class World {
-  constructor(scene) {
-    this.scene = scene;
+  constructor(scene, siteName = 'default') {
+    this.scene = scene; this.siteName = siteName === 'beachplease' ? 'beachplease' : 'default';
     this.root = new THREE.Group(); this.root.rotation.x = -Math.PI / 2; this.root.name = 'site';
     scene.add(this.root);
     this.materials = {}; this.uniforms = { uTime: { value: 0 }, uWind: { value: 0.3 }, uNight: { value: 0 } };
@@ -131,6 +133,7 @@ export class World {
   parts(fn, material, opts) { const P = new Parts(); fn(P); const g = P.geometry(); return this.add(g, material, opts); }
 
   build() {
+    if (this.siteName === 'beachplease') { this.buildBP(); this.barrierGroup = new THREE.Group(); this.root.add(this.barrierGroup); return; }
     const r = rng(5);
     this.buildGround(r); this.buildSea(); this.buildStage(); this.buildTents(); this.buildCables(r); this.buildPalms(r); this.buildFar(r);
     this.barrierGroup = new THREE.Group(); this.root.add(this.barrierGroup);
@@ -301,6 +304,250 @@ export class World {
     }
     tm.castShadow = lm.castShadow = false; tm.frustumCulled = lm.frustumCulled = false;
     this.root.add(tm, lm);
+  }
+
+  // ================================================================ Beach, Please! 2026 (low detail, true scale, traced footprints)
+  buildBP() {
+    this.fogScale = 0.25; this.hazeScale = 0.4; this.exposureBoost = 1.12; this.ledGainScale = 0.45; this.lampGain = 9; this.lampReach = 2.5; this.lampDist = 130; this.ledLightPos = [0, 12, -22]; this.ledLightGain = 6; this.ledLightDist = 120;
+    this.outerBase = '#3e5c3a'; this.wetBase = '#c4b68f'; this.seaBase = '#5f93a6'; this.seaDark = '#4d6f78';
+    this.buildBPGround(); this.buildBPSurround(); this.buildBPMainStage();
+    this.buildBPFootprints(BP.footprints || []); this.buildBPDomes(); this.buildBPBars(); this.buildBPFence(); this.buildBPTrees(); this.buildBPFar();
+    this.labelGroup = new THREE.Group(); this.labelGroup.name = 'labels'; this.root.add(this.labelGroup); this.labels = [];
+    if (BP.labels) this.addLabels(BP.labels);
+  }
+
+  buildBPGround() {
+    const gi = BP.ground_image || {}, [x0, y0, x1, y1] = gi.bounds || BP.bounds;
+    const gm = new THREE.MeshStandardMaterial({ color: col('#e6dfc8'), roughness: 0.97, metalness: 0 });
+    this.groundMat = gm; this.groundBase = { color: gm.color.clone(), rough: 0.97 };
+    const geo = new THREE.PlaneGeometry(x1 - x0, y1 - y0); geo.translate((x0 + x1) / 2, (y0 + y1) / 2, 0);
+    const pos = geo.attributes.position, uv = geo.attributes.uv;   // image left = +x (west), image top = -y (north)
+    for (let i = 0; i < pos.count; i++) uv.setXY(i, (x1 - pos.getX(i)) / (x1 - x0), (y1 - pos.getY(i)) / (y1 - y0));
+    const m = new THREE.Mesh(geo, gm); m.receiveShadow = true; m.name = 'ground'; this.root.add(m);
+    this.groundReady = gi.src ? new Promise((res) => new THREE.TextureLoader().load(gi.src, (t) => {
+      t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
+      gm.map = t; gm.color.set('#ffffff'); this.groundBase.color.set('#ffffff'); gm.needsUpdate = true; this.groundFromImage = true; res(true);
+    }, undefined, () => res(false))) : null;
+  }
+
+  buildBPSurround() {
+    const big = (x0, y0, x1, y1, z, material, name) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, y1 - y0).translate((x0 + x1) / 2, (y0 + y1) / 2, z), material); m.receiveShadow = true; m.name = name; this.root.add(m); return m; };
+    this.outerMat = new THREE.MeshStandardMaterial({ color: col(this.outerBase), roughness: 0.97 });
+    big(-3500, -3500, 3500, 3500, -0.1, this.outerMat, 'outer');
+    this.wetMat = new THREE.MeshStandardMaterial({ color: col(this.wetBase), roughness: 0.6 });   // (weather.js tints it; no beach strip is drawn)
+    const nm = noiseCanvas(256, 256, 5), nt = new THREE.CanvasTexture(nm); nt.wrapS = nt.wrapT = THREE.RepeatWrapping; nt.repeat.set(60, 60); this.seaTex = nt;
+    this.seaMat = new THREE.MeshStandardMaterial({ color: col(this.seaBase), roughness: 0.15, metalness: 0, bumpMap: nt, bumpScale: 0.3 });
+    const xs = BP.sea.map(p => p[0]), ys = BP.sea.map(p => p[1]);
+    big(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), -0.04, this.seaMat, 'sea').castShadow = false;
+  }
+
+  buildBPMainStage() {
+    const S = BP.stage, [dx0, dy0, dx1, dy1] = S.deck, rh = S.roof_h;
+    const dark = mat('#f0a8e4', 0.6), slab = mat('#1f1029', 0.6), steel = mat('#2a1634', 0.5, 0.3);
+    this.add(new THREE.BoxGeometry(dx1 - dx0, dy1 - dy0, S.deck_h).translate((dx0 + dx1) / 2, (dy0 + dy1) / 2, S.deck_h / 2), dark, { name: 'deck' });
+    // LED wall: dark body, animated screen on its front face
+    const [lx0, ly0, lx1, ly1] = S.led_wall;
+    this.ledMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: this.uniforms.uTime, uGain: { value: 1.0 } }, toneMapped: true, fog: false,
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: `varying vec2 vUv; uniform float uTime; uniform float uGain;
+        void main(){
+          vec2 p = vUv * vec2(3.0, 1.0) * 2.2; float t = uTime * 0.35;
+          float w = sin(p.x * 3.0 + sin(p.y * 5.0 + t * 2.0) * 1.8 + t) + sin(p.y * 7.0 + sin(p.x * 2.0 - t) * 2.2) * 0.8 + sin((p.x + p.y) * 2.5 + t * 1.3) * 0.7;
+          w = w * 0.18 + 0.5; vec3 a = vec3(0.95, 0.08, 0.62), b = vec3(0.55, 0.1, 0.95), c = vec3(1.0, 0.3, 0.75);
+          vec3 col = w < 0.5 ? mix(a, c, w * 2.0) : mix(c, b, w * 2.0 - 1.0);
+          float px = step(0.08, fract(vUv.x * 150.0)) * step(0.08, fract(vUv.y * 50.0));
+          gl_FragColor = vec4(col * uGain * mix(0.8, 1.0, px), 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    });
+    const lz0 = S.deck_h, lh = S.led_h - lz0;
+    this.add(new THREE.BoxGeometry(lx1 - lx0, ly1 - ly0, lh).translate((lx0 + lx1) / 2, (ly0 + ly1) / 2, lz0 + lh / 2), slab, { name: 'led_body' });
+    this.add(new THREE.BoxGeometry(lx1 - lx0 - 1, 0.1, lh - 1.5).translate((lx0 + lx1) / 2, ly0 - 0.06, lz0 + 0.75 + (lh - 1.5) / 2), this.ledMat, { cast: false, receive: false, name: 'led' });
+    // roof, posts, front truss
+    const [rx0, ry0, rx1, ry1] = S.roof;
+    this.parts(P => {
+      P.box([(rx0 + rx1) / 2, (ry0 + ry1) / 2, rh - 0.7], [rx1 - rx0, ry1 - ry0, 1.4]);
+      for (const x of [rx0 + 0.8, rx1 - 0.8]) for (const y of [ry0 + 0.8, ry1 - 0.8]) P.box([x, y, (rh + S.deck_h) / 2], [1.2, 1.2, rh - S.deck_h]);
+      P.box([(rx0 + rx1) / 2, ry0 + 0.8, rh - 2.4], [rx1 - rx0, 1.0, 1.6]);
+    }, steel, { name: 'roof' });
+    // catwalk
+    const [cx0, cy0, cx1] = S.runway, rwm = new THREE.MeshStandardMaterial({ color: col('#3ee05a'), emissive: col('#1fa83a'), emissiveIntensity: 0.6, roughness: 0.6 });
+    this.add(new THREE.BoxGeometry(cx1 - cx0, -cy0, S.runway_h).translate((cx0 + cx1) / 2, cy0 / 2, S.runway_h / 2), rwm, { name: 'catwalk' });
+    this.parts(P => P.cyl([S.runway_tip.c[0], S.runway_tip.c[1], 0], S.runway_tip.r, S.runway_tip.r, S.runway_h, 28), rwm, { name: 'catwalk_tip' });
+    // wings: dark slabs of their height
+    this.parts(P => { for (const w of S.wings) { const [a, b, c, d] = w.rect; P.box([(a + c) / 2, (b + d) / 2, w.h / 2], [c - a, d - b, w.h]); } }, slab, { name: 'wings' });
+    // wings: magenta LED faces on the crowd-facing (-y) side
+    const wl = [];
+    for (const wg of S.wings) { const [a, b, c] = wg.rect, g = new THREE.PlaneGeometry(c - a - 0.6, wg.h - 3); g.rotateX(Math.PI / 2); g.translate((a + c) / 2, b - 0.08, 2.2 + (wg.h - 3) / 2); wl.push(g); }
+    if (wl.length) { const g = mergeGeometries(wl, false); wl.forEach(x => x.dispose()); this.add(g, this.ledMat, { cast: false, receive: false, name: 'wing_led' }); }
+    // lamps under the roof front beam: 14 along y = 8.4
+    const body = new Parts(), lens = new Parts(); this.lampPos = [];
+    const n = 14, zl = rh - 3.4;
+    for (let k = 0; k < n; k++) { const x = -29.5 + k * 59 / (n - 1); body.box([x, 8.4, zl + 0.3], [1.3, 1.1, 1.0]); lens.box([x, 8.4, zl - 0.25], [0.9, 0.7, 0.12]); this.lampPos.push([x, 8.4, zl - 0.3]); }
+    this.add(body.geometry(), mat('#121214', 0.5));
+    this.lensMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.94, 0.8).multiplyScalar(5) });
+    this.add(lens.geometry(), this.lensMat, { cast: false, receive: false });
+  }
+
+
+  buildBPFootprints(list) {
+    const REF = [-250, -110], accent = new THREE.MeshStandardMaterial({ color: col(BP_ACCENT), roughness: 0.6 });
+    const ST = { stalls: ['#b01fc0', '#e257e8'], topup: ['#d03088', '#ff70b8'], service: ['#2b1238', '#4a2563'], building: ['#5a1488', '#8226b8'], toilets: ['#7e848c', '#9aa0a8'], medical: ['#f6f6f6', '#d02828'] };
+    const G = {}, put = (key, color, geo) => { (G[key] ||= { color, g: [] }).g.push(geo); };
+    const clean = (poly) => { const out = []; for (const p of poly) { const q = out[out.length - 1]; if (!q || Math.hypot(p[0] - q[0], p[1] - q[1]) > 0.01) out.push(p); } if (out.length > 1 && Math.hypot(out[0][0] - out[out.length - 1][0], out[0][1] - out[out.length - 1][1]) < 0.01) out.pop(); return out; };
+    const ext = (poly, depth, z0 = 0) => { const g = new THREE.ExtrudeGeometry(new THREE.Shape(poly.map(p => new THREE.Vector2(p[0], p[1]))), { depth, bevelEnabled: false, curveSegments: 1 }); if (z0) g.translate(0, 0, z0); return g; };
+    const info = (poly) => { let cx = 0, cy = 0; for (const p of poly) { cx += p[0]; cy += p[1]; } cx /= poly.length; cy /= poly.length; let r = 0; for (const p of poly) r += Math.hypot(p[0] - cx, p[1] - cy); return { cx, cy, r: r / poly.length }; };
+    // frame of a quad: centre, unit long axis u and short axis v (perpendicular), lengths
+    const frame = (poly) => { const c = info(poly), e0 = [poly[1][0] - poly[0][0], poly[1][1] - poly[0][1]], e1 = [poly[2][0] - poly[1][0], poly[2][1] - poly[1][1]], l0 = Math.hypot(...e0), l1 = Math.hypot(...e1), long = l0 >= l1 ? e0 : e1, L = Math.max(l0, l1), S = Math.min(l0, l1); const u = [long[0] / L, long[1] / L]; return { cx: c.cx, cy: c.cy, u, v: [-u[1], u[0]], L, S, ang: Math.atan2(u[1], u[0]) }; };
+    const dup = new Set();   // footprints that are the same object as a bar in bars[]
+    for (const f of list) if (f.kind === 'bar') { const c = info(f.poly); for (const b of BP.bars) if (Math.hypot(c.cx - b.pos[0], c.cy - b.pos[1]) < 3) dup.add(f.id); }
+    const rides = new Parts(), P = new Parts(), fence = new Parts(), arch = new Parts(), led = [];
+    for (let f of list) {
+      const poly = clean(f.poly); if (poly.length < 3 || dup.has(f.id)) continue; const h = f.h || 3, k = f.kind;
+      if (ST[k]) { put(k + '_body', ST[k][0], ext(poly, Math.max(0.5, h - 0.25))); put(k + '_roof', ST[k][1], ext(poly, 0.25, h - 0.25)); }
+      else if (k === 'bar') put('bar_extra', BP_ACCENT, ext(poly, h));
+      else if (k === 'court') {
+        put('court', '#2a74d6', ext(poly, 0.15));
+        const fh = Math.min(h, 3.2); for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]), an = Math.atan2(b[1] - a[1], b[0] - a[0]); for (const z of [fh * 0.5, fh]) fence.box([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, z], [L, 0.06, 0.06], an); fence.box([a[0], a[1], fh / 2], [0.1, 0.1, fh]); }
+      } else if (k === 'stage') {
+        put('stage_deck', '#0d0714', ext(poly, 1.5));
+        const q = poly.length === 4 ? poly : null; if (!q) continue;
+        const e = [0, 1, 2, 3].map(i => Math.hypot(q[(i + 1) % 4][0] - q[i][0], q[(i + 1) % 4][1] - q[i][1])), pair = (e[0] + e[2] >= e[1] + e[3]) ? 0 : 1, c = info(q);
+        const far = (i) => { const a = q[i], b = q[(i + 1) % 4]; return Math.hypot((a[0] + b[0]) / 2 - REF[0], (a[1] + b[1]) / 2 - REF[1]); };
+        const i0 = far(pair) >= far(pair + 2) ? pair : pair + 2, a = q[i0], b = q[(i0 + 1) % 4], d = [b[0] - a[0], b[1] - a[1]], L = Math.hypot(...d); d[0] /= L; d[1] /= L;
+        let n = [-d[1], d[0]]; if (n[0] * (c.cx - a[0]) + n[1] * (c.cy - a[1]) < 0) n = [-n[0], -n[1]];
+        const t = 1.2; put('stage_wall', '#0a0510', ext([a, b, [b[0] + n[0] * t, b[1] + n[1] * t], [a[0] + n[0] * t, a[1] + n[1] * t]], h));
+        const lh = h - 1.5 - 0.8, g = new THREE.PlaneGeometry(L - 1, lh);   // LED face on the wall's inner side (normal = n)
+        const X = [-n[1], n[0]];
+        _m.makeBasis(new THREE.Vector3(X[0], X[1], 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(n[0], n[1], 0)); _m.setPosition((a[0] + b[0]) / 2 + n[0] * (t + 0.05), (a[1] + b[1]) / 2 + n[1] * (t + 0.05), 1.5 + 0.4 + lh / 2); g.applyMatrix4(_m); led.push(g);
+      } else if (k === 'gate') {
+        const F = frame(poly); put('gate_base', '#e6e0f0', ext(poly, 0.05));
+        for (const s of [-1, 1]) arch.box([F.cx + F.u[0] * s * (F.L / 2 - 0.5), F.cy + F.u[1] * s * (F.L / 2 - 0.5), h / 2], [1.0, F.S, h], F.ang);
+        arch.box([F.cx, F.cy, h - 0.4], [F.L, F.S, 0.8], F.ang);
+      } else if (k === 'wheel') {
+        const F = frame(poly), R = (h - 3) / 2, hz = h - R - 1.5, ux = [F.u[0], F.u[1], 0];
+        _m.makeBasis(new THREE.Vector3(...ux), new THREE.Vector3(0, 0, 1), new THREE.Vector3(F.u[1], -F.u[0], 0)); _m.setPosition(F.cx, F.cy, hz);
+        const tg = new THREE.TorusGeometry(R, 0.45, 6, 44), tg2 = new THREE.TorusGeometry(R * 0.55, 0.25, 6, 30); rides._add(tg, _m.clone()); rides._add(tg2, _m.clone());
+        for (let i = 0; i < 12; i++) { const an = i * Math.PI / 6, px = F.u[0] * Math.cos(an) * R, py = F.u[1] * Math.cos(an) * R, pz = Math.sin(an) * R; rides.beam([F.cx, F.cy, hz], [F.cx + px, F.cy + py, hz + pz], 0.18); }
+        for (const w of [-1, 1]) for (const s of [-1, 1]) rides.beam([F.cx + F.v[0] * w * 1.6, F.cy + F.v[1] * w * 1.6, hz], [F.cx + F.v[0] * w * 2.2 + F.u[0] * s * R * 0.7, F.cy + F.v[1] * w * 2.2 + F.u[1] * s * R * 0.7, 0], 0.6);
+      } else if (k === 'ride') {
+        const c = info(poly);
+        if (/Fly/i.test(f.name)) { rides.cyl([c.cx, c.cy, 0], 1.2, 0.7, h, 12); const tg = new THREE.TorusGeometry(5, 0.6, 6, 28); _m.makeTranslation(c.cx, c.cy, h * 0.8); rides._add(tg, _m.clone()); put('ride_base', '#cfc3e0', ext(poly, 0.4)); }
+        else if (/Enter/i.test(f.name)) { rides.cyl([c.cx, c.cy, 0], 0.9, 0.9, 6, 10); const g = new THREE.CylinderGeometry(c.r * 0.9, c.r * 0.9, 0.7, 32); g.rotateX(Math.PI / 2); _q.setFromEuler(_e.set(0.5, 0, 0)); _m.compose(_p.set(c.cx, c.cy, 7), _q, _s.set(1, 1, 1)); rides._add(g, _m.clone()); put('ride_base', '#cfc3e0', ext(poly, 0.4)); }
+        else { const F = frame(poly), apex = [F.cx, F.cy, h]; for (const sx of [-1, 1]) for (const sy of [-1, 1]) rides.beam([F.cx + F.u[0] * sx * F.L / 2 + F.v[0] * sy * F.S / 2, F.cy + F.u[1] * sx * F.L / 2 + F.v[1] * sy * F.S / 2, 0], apex, 0.6);
+          const sw = [F.cx + F.u[0] * 8, F.cy + F.u[1] * 8, h - 10.5]; rides.beam(apex, sw, 0.4); rides.box([sw[0], sw[1], sw[2] - 0.8], [6, 2.2, 1.4], F.ang); }
+      }
+    }
+    for (const [key, o] of Object.entries(G)) { const g = mergeGeometries(o.g, false); o.g.forEach(x => x.dispose()); this.add(g, new THREE.MeshStandardMaterial({ color: col(o.color), roughness: 0.9 }), { name: `fp_${key}` }); }
+    for (const [pp, color, name] of [[rides, '#d9cfe8', 'rides'], [fence, '#9aa0a6', 'court_fences'], [arch, '#e6e0f0', 'gates']]) if (pp.g.length) this.add(pp.geometry(), mat(color, 0.6), { name });
+    if (led.length) { const g = mergeGeometries(led, false); led.forEach(x => x.dispose()); this.add(g, this.ledMat, { cast: false, receive: false, name: 'stage_led' }); }
+    this.bpDup = dup;
+  }
+
+  buildBPDomes() {
+    const dm = new Parts();
+    for (const d of BP.domes || []) { const g = new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2); g.rotateX(Math.PI / 2); _m.compose(_p.set(d.c[0], d.c[1], 0), _q.identity(), _s.set(d.r, d.r, d.h)); dm._add(g, _m); }
+    if (dm.g.length) this.add(dm.geometry(), new THREE.MeshStandardMaterial({ color: col('#7a4aa6'), roughness: 0.8 }), { name: 'domes' });
+  }
+
+  buildBPBars() {   // each bar: its traced footprint extruded 3.6 m with a slightly larger flat canopy, all in the one accent colour
+    const body = [], can = [], ctr = (poly) => { let x = 0, y = 0; for (const p of poly) { x += p[0]; y += p[1]; } return [x / poly.length, y / poly.length]; };
+    for (const b of BP.bars || []) {
+      const poly = b.poly; if (!poly || poly.length < 3) continue; const c = ctr(poly);
+      let r = 0; for (const p of poly) r += Math.hypot(p[0] - c[0], p[1] - c[1]); r /= poly.length; const sc = 1 + 1.0 / Math.max(r, 1);
+      const top = this.bpTopAt(c[0], c[1], 3, 3), hb = top > 3.6 ? top + 0.4 : 3.6;   // never hidden under a roof: every bar stays visible from above
+      const sh = (pp) => new THREE.Shape(pp.map(p => new THREE.Vector2(p[0], p[1])));
+      body.push(new THREE.ExtrudeGeometry(sh(poly), { depth: hb, bevelEnabled: false, curveSegments: 1 }));
+      const cg = new THREE.ExtrudeGeometry(sh(poly.map(p => [c[0] + (p[0] - c[0]) * sc, c[1] + (p[1] - c[1]) * sc])), { depth: 0.35, bevelEnabled: false, curveSegments: 1 }); cg.translate(0, 0, hb); can.push(cg);
+    }
+    const acc = new THREE.MeshStandardMaterial({ color: col(BP_ACCENT), roughness: 0.6 });
+    for (const [arr, name] of [[body, 'bars'], [can, 'bar_canopies']]) if (arr.length) { const g = mergeGeometries(arr, false); arr.forEach(x => x.dispose()); this.add(g, acc, { name }); }
+  }
+
+  bpTopAt(x, y, hx, hy) {   // height of the tallest traced building that overlaps the neighbourhood of (x, y)
+    let t = 0;
+    for (const f of BP.footprints || []) {
+      if (!['building', 'stalls', 'topup', 'service', 'stage', 'medical', 'toilets'].includes(f.kind) || f.kind === 'bar') continue;
+      const q = f.poly; let near = false;
+      for (const [dx, dy] of [[0, 0], [hx, 0], [-hx, 0], [0, hy], [0, -hy]]) { let ins = false; for (let i = 0, j = q.length - 1; i < q.length; j = i++) if ((q[i][1] > y + dy) !== (q[j][1] > y + dy) && x + dx < (q[j][0] - q[i][0]) * (y + dy - q[i][1]) / (q[j][1] - q[i][1]) + q[i][0]) ins = !ins; if (ins) { near = true; break; } }
+      if (near) t = Math.max(t, f.h || 3);
+    }
+    return t;
+  }
+
+  buildBPFence() {
+    const P = new Parts(), O = BP.outline;
+    for (let i = 0; i < O.length; i++) { const a = O[i], b = O[(i + 1) % O.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); P.box([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 1.0], [L + 0.1, 0.12, 2.0], Math.atan2(b[1] - a[1], b[0] - a[0])); }
+    this.add(P.geometry(), mat('#d9d4e0', 0.7), { name: 'fence' });
+    const G = new Parts();
+    for (const e of BP.entrances || []) {
+      let best = 0, bd = 1e9;
+      for (let i = 0; i < O.length; i++) { const a = O[i], b = O[(i + 1) % O.length], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((e.pos[0] - a[0]) * dx + (e.pos[1] - a[1]) * dy) / (dx * dx + dy * dy))), d = Math.hypot(a[0] + dx * t - e.pos[0], a[1] + dy * t - e.pos[1]); if (d < bd) { bd = d; best = Math.atan2(dy, dx); } }
+      const ux = Math.cos(best), uy = Math.sin(best);
+      for (const s of [-1, 1]) G.box([e.pos[0] + ux * 4 * s, e.pos[1] + uy * 4 * s, 2.75], [0.9, 0.9, 5.5], best);
+      G.box([e.pos[0], e.pos[1], 5.5], [9, 1.0, 1.0], best);
+    }
+    if (G.g.length) this.add(G.geometry(), mat('#f0f0ee', 0.6), { name: 'entrance_gates' });
+  }
+
+  buildBPTrees() {
+    const T = BP.trees || [], n = T.length, rr = rng(9); if (!n) return;
+    const trunkG = new THREE.CylinderGeometry(0.18, 0.28, 1, 6, 1).rotateX(Math.PI / 2).translate(0, 0, 0.5), leafG = new THREE.IcosahedronGeometry(1, 1);
+    const tm = new THREE.InstancedMesh(trunkG, mat('#5a4028', 1), n), lm = new THREE.InstancedMesh(leafG, mat('#ffffff', 0.95), n);
+    T.forEach(([x, y, h], k) => {
+      const rad = h * 0.36;
+      _m.compose(_p.set(x, y, 0), _q.identity(), _s.set(1, 1, h * 0.55)); tm.setMatrixAt(k, _m);
+      _m.compose(_p.set(x, y, h * 0.7), _q.identity(), _s.set(rad, rad, rad * 1.05)); lm.setMatrixAt(k, _m);
+      lm.setColorAt(k, new THREE.Color().setHSL(0.31 + 0.03 * rr(), 0.42 + 0.1 * rr(), 0.2 + 0.07 * rr()));
+    });
+    tm.castShadow = lm.castShadow = false; tm.receiveShadow = lm.receiveShadow = true; tm.frustumCulled = lm.frustumCulled = false; this.root.add(tm, lm);
+  }
+
+  buildBPFar() {   // a few low blocks of the town on the far (south) side of the street behind the stage
+    const rr = rng(33), B = new Parts();
+    for (let k = 0; k < 90; k++) { const x = -420 + 600 * rr(), y = 150 + 160 * rr(), h = 6 + 9 * rr(); B.box([x, y, h / 2], [10 + 16 * rr(), 10 + 14 * rr(), h]); }
+    this.add(B.geometry(), mat('#d6d2c6', 0.95), { cast: false, name: 'town' });
+  }
+
+  // ---------------------------------------------------------------- text labels (camera-facing sprites on layer 2: left out of the id pass)
+  addLabels(list) {
+    if (!this.labelGroup) return;
+    const FR = { 1: 0.030, 2: 0.021, 3: 0.017, 4: 0.015 }, FS = { 1: 60, 2: 46, 3: 36, 4: 32 }, cache = new Map();
+    for (const l of list) {
+      const t = l.tier || 2, key = t + '|' + l.text; let e = cache.get(key);
+      if (!e) {
+        const cv = document.createElement('canvas'), g = cv.getContext('2d'), px = FS[t] || 36, font = `${t <= 2 ? 'bold ' : ''}${px}px "Segoe UI", Arial, sans-serif`;
+        g.font = font; const tw = Math.ceil(g.measureText(l.text).width), ph = Math.round(px * 1.5), pw = tw + Math.round(ph * 0.8);
+        cv.width = pw; cv.height = ph; g.font = font; g.fillStyle = t === 3 ? 'rgba(168,92,0,0.97)' : 'rgba(14,17,22,0.95)'; g.beginPath(); g.roundRect(0, 0, pw, ph, ph * 0.3); g.fill();
+        g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillText(l.text, pw / 2, ph / 2 + 1);
+        const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter;
+        e = { mat: new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, sizeAttenuation: false, transparent: true, fog: false, toneMapped: false }), aspect: pw / ph }; cache.set(key, e);
+      }
+      const sp = new THREE.Sprite(e.mat); sp.position.set(l.pos[0], l.pos[1], (l.h || 0) + (t >= 3 ? 2.5 : 4)); sp.layers.set(2); sp.renderOrder = 100 - t; sp.userData = { frac: FR[t] || 0.02, aspect: e.aspect, tier: t, w: new THREE.Vector3(l.pos[0], (l.h || 0) + (t >= 3 ? 2.5 : 4), -l.pos[1]) };
+      this.labelGroup.add(sp); this.labels.push(sp);
+    }
+  }
+  setLabels(mode) { this.labelMode = mode; if (this.labelGroup) this.labelGroup.visible = !!mode; }
+  updateLabels(cam) {   // constant on-screen size; greedy placement in screen space: stages first, then bars, then zones; a label that would overlap a placed one moves just above or below its spot, and is hidden only when that fails too
+    if (!this.labelGroup || !this.labelGroup.visible || !this.labels.length) return;
+    const k = 2 / cam.projectionMatrix.elements[5], cx = cam.position.x, cy = -cam.position.z, cz = cam.position.y, all = this.labelMode === 'all';
+    if (!this._lsort) { const ord = { 1: 0, 3: 1, 2: 2, 4: 3 }; this._lsort = [...this.labels].sort((a, b) => ord[a.userData.tier] - ord[b.userData.tier]); }
+    const placed = [], v = this._lv || (this._lv = new THREE.Vector3());
+    for (const s of this._lsort) {
+      const u = s.userData; s.scale.set(u.frac * k * u.aspect, u.frac * k, 1);
+      if (u.tier >= 4 && !all && Math.hypot(s.position.x - cx, s.position.y - cy, s.position.z - cz) >= 150) { s.visible = false; continue; }
+      v.copy(u.w).applyMatrix4(cam.matrixWorldInverse); const zc = v.z; v.applyMatrix4(cam.projectionMatrix);
+      if (zc > 0 || Math.abs(v.x) > 1.2 || Math.abs(v.y) > 1.2) { s.visible = false; continue; }
+      const hw = u.frac * u.aspect / cam.aspect * 1.05, hh = u.frac * 1.05; let ok = false;
+      for (const n of (u.tier === 3 ? [0, 1.1, -1.1, 2.2, -2.2] : [0, 1.1, -1.1])) {     // n = shift in label heights
+        const y = v.y + n * 2 * hh, r = [v.x - hw, y - hh, v.x + hw, y + hh];
+        let hit = false; for (const q of placed) if (r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]) { hit = true; break; }
+        if (!hit) { placed.push(r); s.center.set(0.5, 0.5 - n * 1.05); ok = true; break; }
+      }
+      s.visible = ok;
+    }
   }
 
   // ---------------------------------------------------------------- barriers (rebuilt when the pen size changes)
