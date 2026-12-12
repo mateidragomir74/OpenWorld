@@ -507,6 +507,14 @@ class QuestEngine:
         if mode not in ("disperse", "attract"):
             return no("Ask either to disperse the crowd or to bring a crowd.")
         now, ev = self.clock.now(), []
+        # a draft for this very request is already waiting (the engine drafted it on its own when the area got crowded):
+        # hand that one back, so the organizer's click lands on it (it moves to the top of the list) instead of "already waiting"
+        for q in w.quests.values():
+            if q.status == "draft" and q.id not in self._manual and not self._is_self_quest(q) and (
+                    (mode == "disperse" and q.source_zone == zone_id and self._is_crowd_quest(q))
+                    or (mode == "attract" and q.dest_zone == zone_id)):
+                self._manual.add(q.id)
+                return {"ok": True, "quest_id": q.id, "mode": mode, "existing": True, "events": []}
         try:
             q, why = (self._draft_disperse if mode == "disperse" else self._draft_attract)(now, ev, zone_id)
         except Exception:  # noqa: BLE001  a drafter that breaks must not break the organizer's button
@@ -822,7 +830,7 @@ class QuestEngine:
             if q.status != "active":
                 continue
             room = q.slots * OFFER_FACTOR[q.audience] - len(q.offered_to)
-            if room <= 0 or len(q.accepted) >= q.slots:
+            if len(q.accepted) >= q.slots:
                 continue
             allowed = set(q.taste_filter) if q.taste_filter else (set(q.variants) if q.audience == "narrow" and q.variants else None)
             pool, phones = [], []
@@ -842,9 +850,9 @@ class QuestEngine:
                 pool.append(fid)
             if not pool and not phones:
                 continue
-            budget = min(int(th["offer_batch"]), room)
-            chosen = phones[:budget]
-            budget -= len(chosen)
+            budget = min(int(th["offer_batch"]), room)       # simulated people stop at slots x factor; a phone that joins late is still offered
+            chosen = phones[:int(th["offer_batch"])]
+            budget = max(0, budget - len(chosen))
             if not pool or budget <= 0:
                 pass
             elif w.feed_live:
@@ -1004,7 +1012,7 @@ class QuestEngine:
         if walked:
             w.move(fan_id, q.dest_zone)
         # a wristband-beacon fan may already be placed at the destination by its receiver before the arrival is reported
-        if walked or (fan.kind == "beacon" and q.source_zone != q.dest_zone):
+        if walked or (fan.kind in ("beacon", "phone") and q.source_zone != q.dest_zone):   # a test phone is walked by its area picker before it taps
             self.people_moved += 1
             self._moved[q.source_zone] = self._moved.get(q.source_zone, 0) + 1
         self._completions[fan_id] = self._completions.get(fan_id, 0) + 1

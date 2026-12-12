@@ -504,6 +504,11 @@ function queue(s) {
     if (n) { flashId = null; n.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); n.classList.toggle('flash', false); void n.offsetWidth; n.classList.add('flash'); }
     else if (Date.now() > flashUntil) flashId = null;
   }
+  if (liveId) {
+    const n = $(`#l-a .card[data-id="${liveId}"]`);
+    if (n) { liveId = null; n.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
+    else if (Date.now() > liveUntil) liveId = null;
+  }
   $('#s-d').hidden = !Q.drafts.length;
   $('#s-a').hidden = !Q.active.length; $('#closed-sec').hidden = !Q.closed.length;
   let empty = $('#q-empty');
@@ -591,7 +596,7 @@ function status(s) {
 
 // ---------- click an area, ask for a quest ----------
 const pop = $('#zpop');
-let sel = null, popBusy = false, popRaf = 0, flashId = null, flashUntil = 0;
+let sel = null, popBusy = false, popRaf = 0, flashId = null, flashUntil = 0, liveId = null, liveUntil = 0;
 const suggestOf = (z) => (z.suggest === 'disperse' || z.suggest === 'attract' ? z.suggest : (z.crowded || z.fill >= 0.4 ? 'disperse' : 'attract'));
 const MODES = { disperse: { go: 'Disperse this crowd', alt: 'Bring a crowd here instead' }, attract: { go: 'Bring a crowd here', alt: 'Disperse this crowd instead' } };
 const otherMode = (m) => (m === 'disperse' ? 'attract' : 'disperse');
@@ -720,6 +725,7 @@ $('#queue').addEventListener('click', async (e) => {
   pending.add(id);
   const r = await api(`/api/quests/${id}/${b.dataset.act}`);
   pending.delete(id);
+  if (r.ok && b.dataset.act === 'approve') { liveId = id; liveUntil = Date.now() + 8000; if (snap) queue(snap); }   // with drafts waiting, the live card sits below them: bring it into view
   if (!r.ok) alert((r.data && (r.data.detail || r.data.reason)) || 'Could not do that');
 });
 

@@ -227,7 +227,10 @@ class RealBackend:
                 for z in w.zones.values() if z.terminals]
         qs = [self._quest(q) for q in w.quests.values()]
         closed = [q for q in qs if q["status"] in ("closed", "rejected")][::-1][:12]
-        quests = {"drafts": [q for q in qs if q["status"] == "draft"],
+        drafts = [q for q in qs if q["status"] == "draft"]
+        manual = self.engine._manual   # the one the organizer just asked for goes first (newest request on top), the automatic ones after
+        drafts = [q for q in drafts[::-1] if q["id"] in manual] + [q for q in drafts if q["id"] not in manual]
+        quests = {"drafts": drafts,
                   "active": [q for q in qs if q["status"] == "active"], "closed": closed}
         return {
             "type": "snapshot", "mode": "real", "festival": cfg["festival"], "t": now,

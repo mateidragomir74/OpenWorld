@@ -247,15 +247,15 @@ def test_sponsor_receipt_matches_engine_accounting(tmp_path):
     be = app.state.backend
     sids = [join(c) for _ in range(3)]
     tick(app)
-    for sid in sids[:2]:                                                   # two wristband visits (bar quest, funded by Heineken)
+    for sid in sids[:2]:                                                   # two wristband visits (bar quest, funded by Hopcrest)
         assert c.post(f"/api/fan/{sid}/accept/{qs['go']}").status_code == 200
         assert c.post(f"/api/fan/{sid}/complete/{qs['go']}").status_code == 200
-    assert c.post(f"/api/fan/{sids[2]}/accept/{qs['film_the_festival']}").status_code == 200   # one clip for Coca-Cola
+    assert c.post(f"/api/fan/{sids[2]}/accept/{qs['film_the_festival']}").status_code == 200   # one clip for Kolabri
     assert be.complete_clip(be_fan(app, sids[2]), qs["film_the_festival"], "clipx")["ok"]
     stats = be.engine.stats()["sponsors"]
     anon = TestClient(app)
-    assert anon.get("/api/sponsor/heineken").status_code == 401
-    for sp in ("heineken", "cocacola"):
+    assert anon.get("/api/sponsor/hopcrest").status_code == 401
+    for sp in ("hopcrest", "kolabri"):
         r = c.get(f"/api/sponsor/{sp}").json()
         led = stats[sp]
         assert (r["visitors"], r["clips"], r["fees_total"], r["reward_cost"]) == (led["visitors"], led["clips"], led["fee_total"], led["reward_cost"])
@@ -264,11 +264,11 @@ def test_sponsor_receipt_matches_engine_accounting(tmp_path):
         assert sum(q["fees"] for q in r["quests"]) == pytest.approx(led["fee_total"])
         assert sum(q["reward_cost"] for q in r["quests"]) == pytest.approx(led["reward_cost"])
         assert all({"title", "destination", "slots", "accepted", "completed", "status"} <= set(q) for q in r["quests"])
-    heineken, cocacola = c.get("/api/sponsor/heineken").json(), c.get("/api/sponsor/cocacola").json()
-    assert heineken["visitors"] == 2 and heineken["fees_total"] == 6.0 and heineken["cost_per_visit"] == round((6.0 + heineken["reward_cost"]) / 2, 2)
-    assert cocacola["clips"] == 1 and cocacola["fees_total"] == 6.0 and cocacola["cost_per_visit"] is None
+    hopcrest, kolabri = c.get("/api/sponsor/hopcrest").json(), c.get("/api/sponsor/kolabri").json()
+    assert hopcrest["visitors"] == 2 and hopcrest["fees_total"] == 6.0 and hopcrest["cost_per_visit"] == round((6.0 + hopcrest["reward_cost"]) / 2, 2)
+    assert kolabri["clips"] == 1 and kolabri["fees_total"] == 6.0 and kolabri["cost_per_visit"] is None
     assert c.get("/api/sponsor/nobody").status_code == 404
-    assert c.get("/sponsor/heineken").status_code == 200
+    assert c.get("/sponsor/hopcrest").status_code == 200
 
 
 def be_fan(app, sid):

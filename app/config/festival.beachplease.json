@@ -59,8 +59,8 @@
   ],
   "venue_rewards": {"bar": [{"kind": "perk", "label": "10% off your next drink", "cost": 2.0}, {"kind": "perk", "label": "2-for-1 on any drink", "cost": 10.0}, {"kind": "perk", "label": "A free drink", "cost": 18.0}], "food": [{"kind": "perk", "label": "Free fries with any order", "cost": 6.0}, {"kind": "perk", "label": "Half-price meal", "cost": 14.0}], "viewpoint": [{"kind": "status", "label": "Your clip on the main screen", "cost": 0.0}, {"kind": "perk", "label": "A drink at the bar next door", "cost": 12.0}], "stage": [{"kind": "access", "label": "Front-rail spot for the set", "cost": 0.0}, {"kind": "access", "label": "Front rail, and meet the artist after", "cost": 0.0}]},
   "sponsors": [
-    {"id": "heineken", "name": "Heineken", "zone_id": null, "funds_kinds": ["bar"], "fee_per_visitor": 3.0, "fee_per_clip": 0.0, "budget": 4000.0, "reward": {"kind": "perk", "label": "A Heineken at the bar, ID checked", "cost": 12.0}},
-    {"id": "cocacola", "name": "Coca-Cola", "zone_id": null, "funds_kinds": ["food"], "fee_per_visitor": 4.0, "fee_per_clip": 6.0, "budget": 5000.0, "reward": {"kind": "merch", "label": "A free Coca-Cola", "cost": 2.5}},
+    {"id": "hopcrest", "name": "Hopcrest", "zone_id": null, "funds_kinds": ["bar"], "fee_per_visitor": 3.0, "fee_per_clip": 0.0, "budget": 4000.0, "reward": {"kind": "perk", "label": "A Hopcrest at the bar, ID checked", "cost": 12.0}},
+    {"id": "kolabri", "name": "Kolabri", "zone_id": null, "funds_kinds": ["food"], "fee_per_visitor": 4.0, "fee_per_clip": 6.0, "budget": 5000.0, "reward": {"kind": "merch", "label": "A free Kolabri", "cost": 2.5}},
     {"id": "lumo", "name": "Lumo Mobile", "zone_id": null, "funds_kinds": ["bar", "food"], "fee_per_visitor": 2.0, "fee_per_clip": 0.0, "budget": 3000.0, "reward": {"kind": "perk", "label": "A free soft drink, courtesy of Lumo", "cost": 6.0}}
   ],
   "spend": {"avg_drink": 22.0, "avg_food": 38.0, "taps_per_person_minute": 0.035, "extra_purchase_probability": 0.45},

@@ -366,3 +366,42 @@ def test_random_runs_with_manual_drafts_violate_nothing(cfg):
             break
     assert not problems, problems[:5]
     assert drafted > 100, drafted
+
+
+# ------------------------------------------------------------------ the test-phone loop (video flow)
+def test_an_automatic_draft_for_the_area_is_handed_back_to_the_click():
+    e = build_env(seed=2)
+    quiet(e)
+    e.step(15.0)
+    waiting = [q for q in e.world.quests.values() if q.status == "draft" and q.source_zone == "main_front" and e.engine._is_crowd_quest(q)]
+    assert waiting, "the crowded front pen has an automatic draft"
+    r = e.engine.draft_for("main_front", "disperse")
+    assert r["ok"] and r["existing"] and r["quest_id"] == waiting[0].id and r["quest_id"] in e.engine._manual
+
+
+def test_a_phone_that_arrives_after_the_simulated_offers_filled_up_is_still_offered():
+    e = build_env(seed=3, n_fans=500)
+    quiet(e)
+    w, eng = e.world, e.engine
+    qid = eng.draft_for("main_front", "disperse")["quest_id"]
+    assert eng.approve(qid)["ok"]
+    q = w.quests[qid]
+    q.offered_to.update(f"x{i}" for i in range(q.slots * 2))          # the simulated people used up every offer
+    phone = w.add_phone_fan("Late", ["pop"], "main_front")
+    e.step(1.0)
+    assert phone.id in q.offered_to
+
+
+def test_a_test_phone_that_walks_to_the_destination_before_it_taps_counts_as_moved():
+    e = build_env(seed=3, n_fans=500)
+    quiet(e)
+    w, eng = e.world, e.engine
+    qid = eng.draft_for("main_front", "disperse")["quest_id"]
+    assert eng.approve(qid)["ok"]
+    q = w.quests[qid]
+    phone = w.add_phone_fan("Test", ["pop"], q.source_zone)
+    e.step(1.0)                                                           # the offer goes out on the next tick
+    assert eng.accept(phone.id, qid)["ok"]
+    w.move(phone.id, q.dest_zone)                                         # the page's area picker
+    r = eng.complete(phone.id, qid, {"type": "tap", "terminal_id": w.zones[q.dest_zone].terminals[0]})
+    assert r["ok"] and eng.people_moved == 1 and eng._moved[q.source_zone] == 1

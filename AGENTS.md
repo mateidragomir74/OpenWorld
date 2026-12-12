@@ -79,6 +79,7 @@ notes = httpx.get(f"{pb}/api/collections/notes/records").json()["items"]
 | Default simulator crowd unchanged | `node sim/tools/site_baseline.mjs --check sim/tools/site_baseline.json` | 20 s |
 | Look at a page change | `node sim/tools/app_check.mjs --shots-only` (add `--site default` for the test ground) | 45 s (20 s) |
 | The whole loop, with screenshots | `node sim/tools/app_check.mjs` (camera -> crowded -> quest -> people walk; PASS/FAIL lines, exit code) | 2.5 min |
+| The demo-video loop in a browser (press area -> Disperse -> Approve -> test phone `/phonesim` Accept -> tap -> reward; clip upload; Reward raised) | `node sim/tools/phone_flow_check.mjs` (`--feed 0` / `--feed 1` / `--feed raise` for one run; screenshots in `data/work/phone_flow/`) | 3 min |
 | Everything, before `main` | `.venv/Scripts/python.exe -m pytest -q` | 2.5 min |
 
 `app_check.mjs` starts its own app and headless Edge on its own ports, saves screenshots to `data/work/app_check/` (git-ignored) and stops what it started. Read the PNGs it saves instead of writing a new browser driver. Run anything over 2 minutes in the background.

@@ -646,6 +646,11 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
             return PlainTextResponse("This link is not valid. Scan the QR code on the big screen again.", status_code=403)
         return page("fan.html")
 
+    @app.get("/video")
+    async def video_page():
+        """Public: the demo video (app/web/video.html plays assets/brag_crowd_dispersal.mp4). No token needed."""
+        return page("video.html")
+
     @app.get("/assets/{name}")
     async def assets(name: str):
         import re

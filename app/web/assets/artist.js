@@ -14,7 +14,7 @@ const tile = (c, big, rank) => `<article class="tile" data-clip="${esc(c.clip_id
   <div class="meta">
     <div class="who">${esc(c.fan_label)}${rank ? `<span class="rk">${rank}</span>` : ''}</div>
     <div class="qt">${esc(c.quest_type)}</div>
-    <div class="bars">${BARS.map(([k, l]) => `<span>${l}</span><i style="--v:${Math.max(0, Math.min(1, c.bars[k] || 0)).toFixed(2)}" title="${l} ${Math.round((c.bars[k] || 0) * 100)}"></i>`).join('')}</div>
+    <div class="bars">${BARS.map(([k, l]) => `<span>${l}</span><i${(c.bars[k] || 0) < 0.35 ? ' class="lo"' : ''} style="--v:${Math.max(0, Math.min(1, c.bars[k] || 0)).toFixed(2)}" title="${l} ${Math.round((c.bars[k] || 0) * 100)}"></i><em>${Math.round(Math.max(0, Math.min(1, c.bars[k] || 0)) * 100)}</em>`).join('')}</div>
     ${c.position_ambiguous ? '<div class="uncertain">Position in the song is uncertain. This part repeats.</div>' : ''}
   </div>
 </article>`;
@@ -45,7 +45,7 @@ function render(p) {
     : 'Waiting for the first clip.';
   const root = $('#sets');
   if (!t.clips_received) {
-    const h = `<div class="empty"><h2>No clips yet</h2><p>When fans film for a quest, their edits appear here, sorted by set and ranked. This page refreshes by itself.</p></div>`;
+    const h = `<div class="empty"><h2>No clips yet</h2><p>When fans film for a quest, their edits appear here, sorted by set and ranked. This page refreshes by itself.</p><div class="ghosts" aria-hidden="true">${[1, 2, 3].map((i) => `<div class="ghost"><div class="gs"></div><div class="gm"><b>Top ${i}</b><i></i><i></i><i></i><i></i></div></div>`).join('')}</div></div>`;
     if (root.__h !== h) { root.__h = h; root.innerHTML = h; }
     return;
   }

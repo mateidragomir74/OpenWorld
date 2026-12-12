@@ -14,10 +14,10 @@ CAMERA_NOTE = "fake"
 
 # Canned sponsors for the fake screens only (same values as app/config/festival.json after the quest-choice change).
 FAKE_SPONSORS = [
-    {"id": "heineken", "name": "Heineken", "zone_id": None, "funds_kinds": ["bar"], "fee_per_visitor": 3.0,
-     "reward": {"kind": "perk", "label": "A Heineken at the bar, ID checked", "cost": 12.0}},
-    {"id": "cocacola", "name": "Coca-Cola", "zone_id": "sponsor_wall", "funds_kinds": ["food"], "fee_per_visitor": 4.0,
-     "reward": {"kind": "merch", "label": "A free Coca-Cola", "cost": 2.5}},
+    {"id": "hopcrest", "name": "Hopcrest", "zone_id": None, "funds_kinds": ["bar"], "fee_per_visitor": 3.0,
+     "reward": {"kind": "perk", "label": "A Hopcrest at the bar, ID checked", "cost": 12.0}},
+    {"id": "kolabri", "name": "Kolabri", "zone_id": "sponsor_wall", "funds_kinds": ["food"], "fee_per_visitor": 4.0,
+     "reward": {"kind": "merch", "label": "A free Kolabri", "cost": 2.5}},
     {"id": "lumo", "name": "Lumo Mobile", "zone_id": None, "funds_kinds": ["bar", "food"], "fee_per_visitor": 2.0,
      "reward": {"kind": "perk", "label": "A free soft drink, courtesy of Lumo", "cost": 6.0}},
 ]
@@ -100,8 +100,8 @@ class FakeBackend:
             r = sp["reward"]
             tiers = [{"label": r["label"], "kind": r["kind"], "cost": r["cost"], "funded_by": f"sponsor:{sp['id']}",
                       "funded_by_name": sp["name"]}]
-            if sp["id"] == "cocacola":
-                tiers.append({"label": "Two cans of Coca-Cola", "kind": "merch", "cost": 5.0, "funded_by": "sponsor:cocacola",
+            if sp["id"] == "kolabri":
+                tiers.append({"label": "Two cans of Kolabri", "kind": "merch", "cost": 5.0, "funded_by": "sponsor:kolabri",
                               "funded_by_name": sp["name"]})
             return tiers
         rs = self.config["venue_rewards"].get(z["kind"], self.config["venue_rewards"]["bar"])

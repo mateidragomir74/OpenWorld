@@ -49,8 +49,8 @@ def approved_quest(app, client, pick=lambda q: q["source"]["id"] == "main_front"
 
 # ---------------------------------------------------------------- auth
 @pytest.mark.parametrize("method,path", [
-    ("get", "/"), ("get", "/artist"), ("get", "/sponsor/cocacola"), ("get", "/camera.mjpg"), ("get", "/qr.png"),
-    ("get", "/api/snapshot"), ("get", "/api/artist/pack"), ("get", "/api/sponsor/cocacola"),
+    ("get", "/"), ("get", "/artist"), ("get", "/sponsor/kolabri"), ("get", "/camera.mjpg"), ("get", "/qr.png"),
+    ("get", "/api/snapshot"), ("get", "/api/artist/pack"), ("get", "/api/sponsor/kolabri"),
     ("post", "/api/quests/q1/approve"), ("post", "/api/quests/q1/reject"), ("post", "/api/autopilot"),
     ("post", "/api/scenario/reset"),
 ])

@@ -149,7 +149,7 @@ src = s["stats"]["source"]
 gap = src["fill_without_quests"] - src["fill_now"]
 step("4 the crowded zone reads lower with quests than without, at the same instant (simulated moves on top of the camera count)",
      src["moved_out"] > 0 and gap > 0, f"{src['fill_without_quests']:.1%} without quests, {src['fill_now']:.1%} with; {src['moved_out']} people moved out of {src['name']}")
-for sp in ("heineken", "cocacola"):
+for sp in ("hopcrest", "kolabri"):
     rec = c.get(f"{BASE}/api/sponsor/{sp}", params={"k": ORG})
     body = rec.json() if rec.status_code == 200 else {}
     step(f"6 sponsor receipt for {sp}", rec.status_code == 200, json.dumps({k: body.get(k) for k in ("visitors", "clips", "fees_total", "reward_cost", "cost_per_visit", "budget_left") if k in body})[:200])

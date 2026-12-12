@@ -67,7 +67,7 @@ def test_acceptances_are_spread_over_time_and_some_never_arrive():
 
 
 def no_bar_sponsors(e):
-    for sid in ("heineken", "lumo"):
+    for sid in ("hopcrest", "lumo"):
         e.world.sponsors[sid]["budget"] = 0
 
 

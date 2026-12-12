@@ -2,7 +2,7 @@
 import { $, esc, mmss, patch, connect } from '/assets/common.js';
 
 const KEY = 'hackstage_phone_sid';
-let sid = localStorage.getItem(KEY), st = null, zones = [], seenOffers = new Set(), firstState = true, busy = false, sock = null;
+let sid = localStorage.getItem(KEY), st = null, zones = [], seenOffers = new Set(), firstState = true, busy = false, sock = null, uploading = false;
 
 const ICON = {
   walk: '<svg width="20" height="20" viewBox="0 0 24 24" fill="#fff"><circle cx="13.5" cy="4" r="2.2"/><path d="M10.2 8.6l3.4-1.2c.9-.3 1.8.2 2.1 1l1.3 3.4 2.6 1.1-.8 1.8-3.4-1.4-.8-2-1.2 4.1 2.8 2.8V24h-2v-4.6l-3.1-3-1.4 4.6-.8 3H7l1.2-4.5 2.1-7.6-1.8.7v3.2h-2V10l3.7-1.4z"/></svg>',
@@ -52,7 +52,7 @@ function card(o, active) {
   const foot = active
     ? (o.proof === 'tap'
       ? `<span class="slots">Tap your wristband at ${esc(o.dest_name)}</span><button class="btn solid" data-act="tap" data-id="${esc(o.quest_id)}" ${busy ? 'disabled' : ''}>Tap wristband</button>`
-      : `<span class="slots">Film it at ${esc(o.dest_name)}, upload in the festival app</span>`)
+      : `<span class="slots"><label><input type="checkbox" id="pconsent" checked> The festival may post it</label></span><label class="btn solid" for="clipfile">${uploading ? 'Uploading...' : 'Upload clip'}</label><input type="file" id="clipfile" accept="video/*" hidden ${uploading ? 'disabled' : ''}>`)
     : `<span class="slots"><b data-slots>${o.slots_left}</b>spots left</span><button class="btn outline" data-act="accept" data-id="${esc(o.id)}" ${busy ? 'disabled' : ''}>Accept quest</button>`;
   return `<article class="qcard${isNew ? ' new' : ''}">
     <div class="hero"><div class="tri"></div>${film ? ICON.cam : ICON.cup}
@@ -82,11 +82,13 @@ function render(p) {
   let html = '';
   const res = p.last_result;
   if (res && res.reward_label) html += `<div class="done">Done: ${esc(res.quest_title)}. ${esc(res.reward_label)} is yours${res.level_up ? `, and you're Level ${res.level} now` : ''}.</div>`;
+  const c = p.clip;
+  if (c && c.status) html += `<div class="done">Your clip: ${esc(c.message || c.status)}</div>`;
   if (p.active) html += card(p.active, true);
   html += offers.map((o) => card(o, false)).join('');
   if (!n) html += `<div class="empty"><div class="pulse"></div><b>No quests here yet</b>Stay put at ${esc(f.zone_name)}. When the organizer moves this crowd, your quest shows up here.</div>`;
   // the timers tick on their own; rebuild only when the cards themselves change
-  const sig = JSON.stringify([p.active && p.active.quest_id, offers.map((o) => o.id), p.last_result && p.last_result.id, busy, f.zone_id]);
+  const sig = JSON.stringify([p.active && p.active.quest_id, offers.map((o) => o.id), p.last_result && p.last_result.id, busy, uploading, f.zone_id, p.clip && [p.clip.clip_id, p.clip.status, p.clip.message]]);
   const list = $('#list');
   if (list.__sig !== sig) {
     list.__sig = sig; list.innerHTML = html;
@@ -112,6 +114,20 @@ $('#list').addEventListener('click', async (e) => {
   const r = await api(`/api/fan/${encodeURIComponent(sid)}/${path}/${encodeURIComponent(b.dataset.id)}`);
   busy = false;
   showErr(r.ok ? '' : `Could not ${b.dataset.act === 'accept' ? 'accept' : 'finish'} that quest (${r.d.reason || r.status}).`);
+  const s = await fetch(`/api/fan/${encodeURIComponent(sid)}/state`).then((x) => x.json()).catch(() => null);
+  render(s && s.type === 'fan' ? s : st);
+});
+
+$('#list').addEventListener('change', async (e) => {
+  if (e.target.id !== 'clipfile' || !e.target.files.length || !st.active) return;
+  const f = e.target.files[0], consent = $('#pconsent') && $('#pconsent').checked;
+  if (!consent) { showErr('Tick the box to let the festival post your clip.'); return; }
+  uploading = true; render(st);
+  const fd = new FormData(); fd.append('file', f, f.name || 'clip.mp4');
+  const r = await fetch(`/api/fan/${encodeURIComponent(sid)}/clip/${encodeURIComponent(st.active.quest_id)}?consent=1`, { method: 'POST', body: fd, credentials: 'same-origin' });
+  let d = {}; try { d = await r.json(); } catch (_) {}
+  uploading = false;
+  showErr(r.ok ? '' : `The clip was not accepted (${d.detail || d.reason || r.status}).`);
   const s = await fetch(`/api/fan/${encodeURIComponent(sid)}/state`).then((x) => x.json()).catch(() => null);
   render(s && s.type === 'fan' ? s : st);
 });

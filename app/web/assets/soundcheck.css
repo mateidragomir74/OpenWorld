@@ -1,32 +1,35 @@
-/* Same palette and fonts as the organizer screen (organizer.css :root); a plain scrolling page, not the wall display. */
+/* Sound check: festival look, same tokens and fonts as organizer.css. */
+@font-face { font-family: "Anton"; src: url(/assets/anton-400-latin.woff2) format("woff2"); font-weight: 400; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Anton"; src: url(/assets/anton-400-latin-ext.woff2) format("woff2"); font-weight: 400; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Archivo"; src: url(/assets/archivo-latin.woff2) format("woff2"); font-weight: 100 900; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Archivo"; src: url(/assets/archivo-latin-ext.woff2) format("woff2"); font-weight: 100 900; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 :root {
-  --bg: #090f16; --panel: #0f1923; --panel2: #15222f; --line: #223446; --text: #e9eff5; --dim: #93a6b8;
-  --accent: #63d2ff; --accent-ink: #04202e; --alarm: #ff4d45; --ok: #5fd3a0;
-  --disp: Bahnschrift, "DIN Alternate", "Segoe UI Semibold", "Segoe UI", system-ui, sans-serif;
-  --body: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --green: #1fe08a; --mint: #b9ffdf; --palm: #0c5a3f; --pink: #ff2e93; --deep: #2a0a3d; --night: #190524; --card: #3a1152;
+  --sun: #ffe94a; --ink: #fff7fb; --dim: #e8b7d6; --line: #5a2470; --violet: #b04fd6; --dark: #2a0520; --alert: #ff5a2e;
+  --disp: Anton, Impact, "Arial Narrow", sans-serif; --body: Archivo, "Segoe UI", system-ui, sans-serif;
 }
 * { box-sizing: border-box; margin: 0; }
-html, body { min-height: 100%; background: var(--bg); color: var(--text); font: 17px/1.4 var(--body); }
-.wrap { max-width: 44rem; margin: 0 auto; padding: 2.5rem 1.25rem 3rem; }
-.kicker { font: 600 0.8rem var(--disp); letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); }
-h1 { font: 600 2.4rem/1.1 var(--disp); margin: 0.2rem 0 0.6rem; }
-.lede { color: var(--dim); max-width: 36rem; margin-bottom: 1.5rem; }
-.warn { border: 1px solid #ffd27a; color: #ffd27a; border-radius: 0.4rem; padding: 0.6rem 0.8rem; margin-bottom: 1rem; }
+[hidden] { display: none !important; }
+html, body { min-height: 100%; background: var(--night); color: var(--ink); font: 18px/1.4 var(--body); -webkit-font-smoothing: antialiased; }
+:focus-visible { outline: 3px solid var(--sun); outline-offset: 3px; }
+::selection { background: var(--sun); color: var(--deep); }
+.top { min-height: 3.4rem; display: flex; align-items: center; gap: 1rem; padding: 0.4rem 1.5rem; background: var(--pink); color: var(--dark); font: 400 1.4rem/1 var(--disp); text-transform: uppercase; }
+.wrap { max-width: 46rem; margin: 0 auto; padding: 2rem 1.25rem 3rem; }
+h1 { font: 400 clamp(2.6rem, 8vw, 4rem)/1 var(--disp); text-transform: uppercase; color: var(--sun); margin: 0 0 0.7rem; }
+.lede { color: var(--ink); max-width: 38rem; margin-bottom: 1.5rem; }
+.warn { background: var(--sun); color: var(--dark); border-radius: 0.6rem; padding: 0.7rem 1rem; margin-bottom: 1rem; font-weight: 700; }
 .tracks { display: grid; gap: 0.75rem; }
-.trk { display: flex; align-items: center; gap: 1rem; width: 100%; text-align: left; background: var(--panel); border: 1px solid var(--line);
-  border-radius: 0.6rem; padding: 1rem 1.1rem; color: inherit; font: inherit; cursor: pointer; }
-.trk:hover { border-color: var(--accent); }
-.trk:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-.trk .ico { flex: none; width: 3rem; height: 3rem; border-radius: 50%; background: var(--panel2); border: 1px solid var(--line);
-  display: grid; place-items: center; font: 600 1.1rem var(--disp); color: var(--accent); }
+.trk { display: flex; align-items: center; gap: 1rem; width: 100%; text-align: left; background: var(--deep); border: 1px solid var(--line); border-radius: 0.8rem; padding: 1rem 1.1rem; color: inherit; font: inherit; cursor: pointer; }
+.trk:hover { border-color: var(--violet); }
+.trk .ico { flex: none; width: 3rem; height: 3rem; border-radius: 50%; background: var(--card); border: 1px solid var(--line); display: grid; place-items: center; font: 800 1.1rem var(--body); color: var(--sun); }
 .trk .txt { flex: 1; min-width: 0; }
-.trk .a { font: 600 1.2rem var(--disp); }
+.trk .a { font: 400 1.5rem/1.1 var(--disp); text-transform: uppercase; color: var(--sun); }
 .trk .t { color: var(--dim); font-size: 0.9rem; }
-.trk .st { font: 600 0.8rem var(--disp); letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
-.trk[aria-pressed="true"] { border-color: var(--accent); background: #12303f; }
-.trk[aria-pressed="true"] .ico { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-.trk[aria-pressed="true"] .st { color: var(--accent); }
-.trk:disabled { opacity: 0.45; cursor: not-allowed; }
-.now { margin-top: 1.25rem; padding: 0.8rem 1rem; border-left: 3px solid var(--line); color: var(--dim); }
-.now.on { border-color: var(--ok); color: var(--text); }
-.now.bad { border-color: var(--alarm); color: var(--text); }
+.trk .st { font: 800 0.8rem var(--body); letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
+.trk[aria-pressed="true"] { border-color: var(--green); background: var(--palm); }
+.trk[aria-pressed="true"] .ico { background: var(--green); color: #06281b; border-color: var(--green); }
+.trk[aria-pressed="true"] .st { color: var(--mint); }
+.trk:disabled { opacity: 0.55; cursor: not-allowed; }
+.now { margin-top: 1.25rem; padding: 0.8rem 1rem; border: 1px solid var(--line); border-radius: 0.6rem; color: var(--dim); }
+.now.on { border-color: var(--green); color: var(--ink); }
+.now.bad { border-color: var(--alert); color: var(--ink); }
