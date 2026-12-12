@@ -10,7 +10,8 @@
 import { FeedCore } from './feed_core.js';
 
 export function startFeed(sim, q, env) {
-  const { THREE, scene, canvas, hooks } = env;
+  const { THREE, scene, canvas, hooks } = env;   // env.onClock(fn(t, background)) is the Web Worker clock (not throttled in hidden tabs); env.isBackground() says rAF is not running
+  try { navigator.locks && navigator.locks.request('hackstage-simulator-feed', () => new Promise(() => { })); } catch (e) { }   // a held Web Lock keeps Chrome/Edge from freezing the page after minutes in the background (not verified headless)
   const crowd = sim.crowd, base = (q.get('app') || '').replace(/\/+$/, '');
   crowd.reset(crowd.seed, { ...crowd.params, front: 900, back: 1100 });   // start at the app's calm setting (feed.calm in the site config), so nothing reads crowded on connect
   const t0 = performance.now(), core = new FeedCore(crowd, { site: q.get('site') === 'beachplease' ? 'beachplease' : 'default' });
@@ -35,7 +36,7 @@ export function startFeed(sim, q, env) {
     const s = snaps.pop() || (() => { const c = document.createElement('canvas'); c.width = canvas.width; c.height = canvas.height; return { c, x: c.getContext('2d') }; })();
     s.x.drawImage(canvas, 0, 0);   // snapshot now (reads the drawing buffer synchronously), so the user's view drawn next does not leak in
     encoding++;
-    s.c.toBlob(async (blob) => {
+    const send = async (blob) => {
       encoding--; snaps.push(s);
       if (!blob || postBusy) return;
       postBusy = true;
@@ -46,13 +47,23 @@ export function startFeed(sim, q, env) {
         const fr = new FileReader(); fr.onload = () => { lastDataUrl = fr.result; }; fr.readAsDataURL(blob);
       } catch (e) { feed.lastError = String(e.message || e); }
       postBusy = false;
-    }, 'image/jpeg', 0.85);
+    };
+    if (env.isBackground && env.isBackground()) {   // hidden page: toBlob callbacks can stall, so encode synchronously
+      let blob = null;
+      try { const b = atob(s.c.toDataURL('image/jpeg', 0.85).split(',')[1]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); blob = new Blob([u], { type: 'image/jpeg' }); } catch (e) { }
+      send(blob);
+    } else s.c.toBlob(send, 'image/jpeg', 0.85);
     return true;
   }
-  setInterval(() => { if (encoding < 3 && tickOk && performance.now() - t0 > WARMUP_MS) due = true; }, 500);   // no frames until the app has accepted this page's ticks
+  const markDue = () => { if (encoding < 3 && tickOk && performance.now() - t0 > WARMUP_MS) due = true; };
+  let nextDue = 0; setInterval(markDue, 500);
+  if (env.onClock) env.onClock((t) => { if (t >= nextDue) { nextDue = t + 500; markDue(); } });   // the same, from the worker clock when the page timer is throttled   // no frames until the app has accepted this page's ticks
 
   // ---------------------------------------------------------------- the 1 s tick
+  let ticking = false, nextTickAt = 0;
   async function tick() {
+    if (ticking || performance.now() < nextTickAt - 5) return;   // called from a page timer and from the worker clock: whichever comes first runs it
+    ticking = true;
     const t = (performance.now() - t0) / 1000, body = core.build(t), t1 = performance.now();
     try {
       const r = await post('/api/feed/tick', JSON.stringify(body), 'application/json');
@@ -64,9 +75,10 @@ export function startFeed(sim, q, env) {
     const now = performance.now(); while (frameTimes.length && now - frameTimes[0] > 10000) frameTimes.shift();
     const fps = frameTimes.length / Math.min(10, Math.max(1, (now - t0) / 1000));
     feed.line = tickOk ? `festival feed: live, ${fps.toFixed(1)} frames/s, ${feed.quests.quests} quests (${feed.quests.offered} offered, ${feed.quests.walking + feed.quests.accepted} going, ${feed.quests.arrived} there)` : `festival feed: ${feed.lastError}`;
-    setTimeout(tick, Math.max(50, 1000 - (now - t1)));
+    ticking = false; const wait = Math.max(50, 1000 - (now - t1)); nextTickAt = performance.now() + wait; setTimeout(tick, wait);
   }
-  setTimeout(tick, 1000);
+  nextTickAt = performance.now() + 1000; setTimeout(tick, 1000);
+  if (env.onClock) env.onClock((t) => { if (t >= nextTickAt) tick(); });
 
   // ---------------------------------------------------------------- highlight rings (layer 3)
   const MAXM = 800, geo = new THREE.RingGeometry(0.55, 1.0, 24); geo.rotateX(-Math.PI / 2);

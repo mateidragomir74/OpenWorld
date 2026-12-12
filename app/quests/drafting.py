@@ -65,6 +65,25 @@ def density_reason(options: dict, dest: dict) -> str | None:
     return text
 
 
+def organizer_request(options: dict) -> dict | None:
+    """What the organizer asked for by hand (trigger type "organizer"): {"mode", "place", "fill"} or None."""
+    trig = options.get("trigger") or {}
+    if trig.get("type") != "organizer":
+        return None
+    attract = trig.get("mode") == "attract"
+    place = (options.get("destinations") or [{}])[0].get("name") if attract else options.get("source_name")
+    fill = trig.get("dest_fill") if attract else trig.get("source_fill")
+    return {"mode": "attract" if attract else "disperse", "place": place or "this area", "fill": float(fill or 0)}
+
+
+def organizer_reason(req: dict, dest: dict, source_name: str) -> str:
+    """"You asked to thin out Stage A (0.84 full): Bar 12 is 2 min away, 31% full." (or the bring-a-crowd wording)."""
+    walk, pct = int(round(dest["walk_min"])), int(round(dest["fill"] * 100))
+    if req["mode"] == "attract":
+        return f"You asked for a crowd at {req['place']} ({req['fill']:.2f} full): {source_name} is {walk} min away."
+    return f"You asked to thin out {req['place']} ({req['fill']:.2f} full): {dest['name']} is {walk} min away, {pct}% full."
+
+
 class TemplateDrafter:
     """Deterministic, no network. Used in tests and as the fallback for any other drafter."""
 
@@ -85,6 +104,7 @@ class TemplateDrafter:
         pct = int(round(dest["fill"] * 100))
         src = options.get("source_name", "here")
         artist = options.get("artist", "the artist")
+        req = organizer_request(options)
         if ft == "dispersal_angle":
             title = "A new angle from the side deck"
             body = f"The front of {src} is packed. {dest['name']} is {walk} min away with room and a clear view. Film the stage from there."
@@ -97,10 +117,18 @@ class TemplateDrafter:
         elif ft == "drop_your_clip":
             title = "Drop your clip"
             body = f"That was {artist}! Upload your best clip from where you stood for a shot at the big screen."
+        elif req and req["mode"] == "attract":
+            title = f"A quiet round at {dest['name']}"
+            body = f"{dest['name']} is {walk} min from {src} and has room. Tap your wristband there to claim your reward."
+        elif req:
+            title = f"Beat the rush: {dest['name']}"
+            body = f"{src} is getting busy. {dest['name']} is {walk} min away and {pct}% full. Tap your wristband there to claim your reward."
         else:
             title = f"Skip the crush: {dest['name']}"
             body = f"{src} is packed. {dest['name']} is {walk} min away and {pct}% full. Tap your wristband there to claim your reward."
-        if ft is None and density_reason(options, dest):
+        if req:
+            reason = organizer_reason(req, dest, src)
+        elif ft is None and density_reason(options, dest):
             reason = density_reason(options, dest)
         elif ft is None:
             reason = f"Closest place with room: {walk} min, {pct}% full. {dest.get('sponsor_name') or 'The festival'} pays."
@@ -127,6 +155,7 @@ SYSTEM_PROMPT = (
 
 PROMPT = """A festival zone is crowded and the system is inviting fans to a quieter place for a reward.
 Write the quest copy. Everything below is fictitious demo data.
+If the situation has "organizer_request", the organizer asked for this quest by hand ({{"mode": "disperse"}} to thin out a busy place, {{"mode": "attract"}} to bring people to a quiet one): say so in the copy's reason, keep to the mode, and do not call a place crowded unless the situation says so.
 
 Situation:
 {situation}
@@ -142,6 +171,7 @@ Return JSON with exactly these keys:
 GO_PROMPT = """A festival zone is crowded and the system is inviting fans to a quieter place for a reward.
 You choose which place, and who pays for the reward, from the options in the situation. Then write the quest copy.
 Everything below is fictitious demo data.
+If the situation has "organizer_request", the organizer asked for this quest by hand ({{"mode": "disperse"}} to thin out a busy place, {{"mode": "attract"}} to bring people to a quiet one): say so in the copy's reason, keep to the mode, and do not call a place crowded unless the situation says so.
 
 Situation:
 {situation}
@@ -212,6 +242,14 @@ def _measurements(options: dict, chosen: dict | None = None) -> dict:
     return {"measurements": rows} if any(r["people_per_m2"] is not None for r in rows) else {}
 
 
+def _organizer_note(options: dict) -> dict:
+    req = organizer_request(options)
+    if not req:
+        return {}
+    ask = ("bring a crowd to " if req["mode"] == "attract" else "thin out the crowd at ") + str(req["place"])
+    return {"organizer_request": {"mode": req["mode"], "asked_for": ask, "place_percent_full": int(round(req["fill"] * 100))}}
+
+
 def build_prompt(options: dict) -> str:
     chosen = options.get("chosen") or (options.get("destinations") or [{}])[0]
     trig = options.get("trigger", {})
@@ -231,6 +269,7 @@ def build_prompt(options: dict) -> str:
         "fans_by_taste_in_crowded_place": options.get("taste_groups", {}),
     }
     situation.update(_measurements(options, chosen))
+    situation.update(_organizer_note(options))
     tastes = list(options.get("taste_groups", {}))[:3]
     return PROMPT.format(
         situation=json.dumps(situation, ensure_ascii=False, indent=1), title_max=TITLE_MAX, body_max=BODY_MAX,
@@ -262,6 +301,7 @@ def _go_prompt(options: dict) -> str:
         "options": menu,
     }
     situation.update(_measurements(options))
+    situation.update(_organizer_note(options))
     return GO_PROMPT.format(
         situation=json.dumps(situation, ensure_ascii=False, indent=1), title_max=TITLE_MAX, body_max=BODY_MAX,
         reason_max=REASON_MAX - 20, tastes=json.dumps(list(options.get("taste_groups", {}))[:3]),

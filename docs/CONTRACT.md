@@ -133,6 +133,8 @@ class QuestEngine:
     def tick(self) -> list[dict]                   # triggers, offers, escalation, expiry; returns events
     def approve(self, quest_id, edits: dict | None = None) -> dict
     def reject(self, quest_id) -> dict
+    def draft_for(self, zone_id, mode: str | None = None) -> dict   # organizer asked for a quest at an area (see "Organizer asks for a quest")
+    def suggest_mode(self, zone_id) -> str         # "disperse" | "attract"
     def accept(self, fan_id, quest_id) -> dict     # {"ok": bool, "reason": str | None}
     def complete(self, fan_id, quest_id, proof: dict) -> dict
     def stats(self) -> dict
@@ -176,6 +178,8 @@ class Drafter(Protocol):
 ```
 
 `options` holds the trigger, the allowed destinations with their fill and walk time, the allowed reward tiers per destination, the slot ceiling, the taste groups present in the source zone and their sizes, and sponsor budgets. The return value holds `dest_zone`, `slots`, `tier_index`, `title`, `body`, `variants` and `drafted_by`. Titles are at most 40 characters and bodies at most 140.
+
+Trigger types in `options["trigger"]`: `crowded` (`source_fill`), `idle_zone` (`dest_fill`), `set_soon`, `set_ended`, and `organizer` (the organizer asked by hand: `mode` "disperse" | "attract", `source_fill`, and for "attract" `dest_fill`). For `organizer` the template reason reads "You asked to thin out <zone> (0.84 full): <dest> is 2 min away, 31% full." or "You asked for a crowd at <zone> (0.12 full): <source> is 3 min away.", and the language model's prompt carries an `organizer_request` entry saying what was asked.
 
 - `TemplateDrafter`: deterministic, no network. Used in tests and as the fallback.
 - `ClaudeCliDrafter`: runs the local `claude` command with a JSON-only prompt, in a worker thread, with a timeout. On any failure it returns the template result. Only fictitious data goes into the prompt.
@@ -251,7 +255,7 @@ Edits are 1080×1920, H.264 + AAC, 30 fps, with the caption and a visible "AI-ed
 
 - Pages: `/` organizer, `/fan` fan (needs `?j=<join token>`), `/artist`, `/sponsor/{id}`, `/social`.
 - WebSockets: `/ws/organizer`, `/ws/fan/{session_id}`. Each sends a full snapshot on connect, then events.
-- REST: `POST /api/fan/join`, `POST /api/fan/{sid}/accept/{qid}`, `POST /api/fan/{sid}/complete/{qid}`, `POST /api/fan/{sid}/clip/{qid}?consent=1` (multipart), `POST /api/quests/{qid}/approve`, `POST /api/quests/{qid}/reject`, `POST /api/autopilot`, `POST /api/scenario/{name}`, `GET /api/snapshot`, `GET /api/artist/pack`, `GET /api/sponsor/{id}`, `GET /camera.mjpg`, `GET /qr.png`.
+- REST: `POST /api/fan/join`, `POST /api/fan/{sid}/accept/{qid}`, `POST /api/fan/{sid}/complete/{qid}`, `POST /api/fan/{sid}/clip/{qid}?consent=1` (multipart), `POST /api/quests/{qid}/approve`, `POST /api/quests/{qid}/reject`, `POST /api/zones/{zone_id}/quest`, `POST /api/autopilot`, `POST /api/scenario/{name}`, `GET /api/snapshot`, `GET /api/artist/pack`, `GET /api/sponsor/{id}`, `GET /camera.mjpg`, `GET /qr.png`.
 - A one-second loop runs the scenario, the tap feed and the engine, then broadcasts.
 - The fan side is reachable from the public internet during demos. Joining needs the token from the QR code. Uploads are capped at 80 MB, must be video, and are checked with `ffprobe` before any processing. Organizer, artist and sponsor routes need the organizer token.
 
@@ -268,7 +272,7 @@ mode            "fake" | "real"
 festival        str
 t, clock, speed
 map             {width, height}
-zones[]         {id, name, kind, capacity, occupancy, fill, crowded, shape: [[x,y]...],
+zones[]         {id, name, kind, capacity, occupancy, fill, crowded, suggest: "disperse"|"attract", shape: [[x,y]...],
                  source: "camera" | "simulated", simulated: bool,
                  camera_key: str|null, idle: bool, tap_rate: float|null (taps per sim minute),
                  terminals: int,
@@ -389,3 +393,16 @@ When on, the join and config replies carry `pm: true`; a fan state pushed over t
 
 The wire contract is `docs/FEED.md`; the logic is `app/feed.py` (pure, SimClock-testable), `server.py` only wires `POST /api/feed/frame` and `POST /api/feed/tick` (organizer token; 409 `no_feed` on a site without a `feed` block) and starts the push camera lazily on the first frame (even with `--no-camera`; `feed.camera` or env `CAMERA_CONFIG` picks the calibration file; frames older than `feed.stale_s` mean "no camera"). Additions: `Fan.kind == "beacon"` and `Fan.party`; `World.place(fan, zone|None)` (moves a fan between zone buckets without touching `delta`; `zone_id == ""` is "on the field"), `add_beacon_fan`, `remove_fan`, `beacon_counts`, `feed_live`/`set_feed_live` (the engine offers only beacon fans while live, only the app's own sim fans otherwise; phones always), `Scenario.value(zone)`; the engine offers to beacon fans party by party and passes an `inputs` block (per zone: per_m2, fill, camera, beacon, taps_per_min, source) in the drafter's `options`; `FeedTapFeed` (feed bars read taps, rate and idle from received payments; `feed.idle_gap_s`, default 120 simulated seconds). **Occupancy rule:** while the feed is live a zone in `feed.zone_map` reads exactly what is measured (camera count, or the wristband count where no camera drives it): `base = measured - delta` each loop tick, so quest moves are not added on top and the sum of deltas stays zero; when the feed goes stale the bases return to the scenario's values. Snapshot: `feed` block, `zones[].beacon_estimate`, `taps[].source` may be `"feed"`.
 
+
+
+## Organizer asks for a quest (click an area)
+
+`POST /api/zones/{zone_id}/quest` (organizer token; 401 without it). Optional JSON body `{"mode": "disperse" | "attract"}`; without a mode the zone's `suggest` decides. `suggest` (in every organizer-snapshot zone, `--fake` too) is "disperse" when the zone's fill is at or above half of its own crowded line (`World.crowded_at`), else "attract". Reply, like approve: 200 `{"ok": true, "quest_id": "q7", "mode": "attract"}`, or 409 `{"ok": false, "reason": "<one plain sentence for the organizer>"}`; then the state is broadcast. Refusals: "That area is not on the map.", "Ask either to disperse the crowd or to bring a crowd.", "A quest for this area is already waiting or running.", "Nobody is in <zone> right now, so there is nobody to move out.", "No quiet place near <zone> has room for these people right now.", "<zone> is already too full to bring more people in.", "Nobody is within a N minute walk of <zone> to invite.", "No busy place near <zone> can send people there right now (...)", "The drafter could not write a quest for this area. Try again in a moment."
+
+`QuestEngine.draft_for(zone_id, mode=None)` returns the same dict plus `events` (the `quest_drafted` event). The draft is made by the engine's own drafter (template, or the language model with `--llm`) through `_draft`, lands in the drafts list and waits for approval like any draft (autopilot may approve it under its usual rules); once active it is offered like any quest (beacon fans party by party on a feed site).
+
+- **disperse**: the zone is the source. Destinations come from the go menu ("go", proof "tap"); with an empty menu the main-role zone falls back to the "dispersal_angle" film draft. Slots: the crowded trigger's excess when the zone is at or above its crowded line, else 10% of the people there (at least 10, at most everyone).
+- **attract**: the zone is the destination. The source is the fullest other non-gate zone with at least 5 people within `max_walk_min` that has no open quest of the same kind and for which the destination option exists. A zone with terminals of kind bar, food or sponsor gets a "go"/"tap" quest with every funding option; any other zone gets a "film_the_festival"/"clip" quest. Slots: 10% of the source's people, at least 5, clamped by the destination's ceiling like every draft (`dest_limit`, sponsor budget). Unlike the automatic go menu it does not require the destination to be under `dest_available`: the organizer chose it; `dest_limit` still holds.
+- A manual request ignores the automatic cool-down after a close or reject (`KEY_GAP_S`, `REJECT_BLOCK_S`) but never duplicates an open quest: a second request is refused while any open quest takes people out of the zone (disperse) or toward it (attract) or holds the same source/kind/film type key.
+- A manual quest is never closed or rejected as `source_cleared` (the area may never have been crowded). All other closing rules and the checker's invariants apply unchanged.
+- A late language-model rewrite of a manual "attract" draft may change the funding but not the destination.

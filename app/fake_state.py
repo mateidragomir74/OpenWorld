@@ -117,17 +117,18 @@ class FakeBackend:
         self.quests[q["id"]] = q
         return q
 
-    def _draft_go(self, src: str, dest: str, why: str):
+    def _draft_go(self, src: str, dest: str, why: str, reason_text: str | None = None, slots: int | None = None, manual: bool = False):
         d = self.zones[dest]
         free = d["capacity"] * self.th["dest_available"] - d["occ"]
-        slots = int(max(10, min(self.th["max_slots"], free * self.th["slot_share_of_free_capacity"])))
+        slots = slots or int(max(10, min(self.th["max_slots"], free * self.th["slot_share_of_free_capacity"])))
         tiers = self._tiers_for(dest)
         sp = self._sponsor_for(dest)
         walk = self._walk(src, dest)
         pct = round(self._fill(dest) * 100)
         funder = sp["name"] if sp else "The festival"
-        reason = (f"Closest place with room: {walk} min, {pct}% full. {funder} pays." if (self.qn + 1) % 2 else
-                  f"{d['name']} has room ({pct}% full, {walk} min) and {funder} covers the reward.")[:120]
+        reason = reason_text or (f"Closest place with room: {walk} min, {pct}% full. {funder} pays." if (self.qn + 1) % 2 else
+                                 f"{d['name']} has room ({pct}% full, {walk} min) and {funder} covers the reward.")
+        reason = reason[:120]
         base = f"{d['name']} is {walk} min away and nearly empty."
         title = {"bar": f"A quieter round at {d['name']}", "food": f"Skip the line, eat at {d['name']}"}.get(d["kind"], f"Try {d['name']}")
         body = f"{base} Walk over and tap your wristband to claim: {tiers[0]['label']}."
@@ -135,7 +136,7 @@ class FakeBackend:
         self._new_quest(kind="go", proof="tap", source=src, dest=dest, title=title[:40], body=body[:140],
                         tiers=tiers, slots=slots, sponsor=sp["name"] if sp else None, fee=sp["fee_per_visitor"] if sp else 0.0,
                         variants=variants, why=why, window=self.th["offer_window_s"],
-                        reason=reason, option_id=f"{dest}:{sp['id'] if sp else 'venue'}")
+                        reason=reason, option_id=f"{dest}:{sp['id'] if sp else 'venue'}", manual=manual)
         self._drafted_once.add(src)
 
     def _draft_film(self, film_type: str, src: str, dest: str):
@@ -160,6 +161,55 @@ class FakeBackend:
             cands.sort(key=lambda c: (not self._is_idle(c[1]), self.zones[c[1]]["kind"] != "bar", c[0]))
             if cands:
                 self._draft_go(zid, cands[0][1], "crowded")
+
+    def suggest_mode(self, zid: str) -> str:
+        """"disperse" at or above half of the crowded line, else "attract" (same rule as QuestEngine.suggest_mode)."""
+        return "disperse" if self._fill(zid) >= 0.5 * self.th["crowded"] else "attract"
+
+    def draft_for(self, zone_id, mode=None):
+        """Organizer asked for a quest at an area (same replies as RealBackend.draft_for), with this demo's canned data."""
+        no = lambda text: {"ok": False, "reason": text}
+        if zone_id not in self.zones:
+            return no("That area is not on the map.")
+        mode = mode or self.suggest_mode(zone_id)
+        if mode not in ("disperse", "attract"):
+            return no("Ask either to disperse the crowd or to bring a crowd.")
+        z = self.zones[zone_id]
+        open_ = [q for q in self.quests.values() if q["status"] in ("draft", "active")]
+        if any((q["source"] if mode == "disperse" else q["dest"]) == zone_id and q["source"] != q["dest"] for q in open_):
+            return no("A quest for this area is already waiting or running.")
+        fill = f"{self._fill(zone_id):.2f}"
+        before = set(self.quests)
+        if mode == "disperse":
+            cands = sorted((self._fill(d), d) for d in self.zones if d != zone_id and self._walk(zone_id, d) <= self.th["max_walk_min"]
+                           and self._fill(d) < self.th["dest_limit"] and self.zones[d]["kind"] in ("bar", "food", "sponsor"))
+            if not cands or z["occ"] < 1:
+                return no(f"No quiet place near {z['name']} has room for these people right now.")
+            dest = cands[0][1]
+            occ = max(0, round(z["occ"]))
+            self._draft_go(zone_id, dest, "organizer", f"You asked to thin out {z['name']} ({fill} full): {self.zones[dest]['name']} is {self._walk(zone_id, dest)} min away.",
+                           slots=min(occ, max(10, round(0.10 * occ))), manual=True)
+        else:
+            if self._fill(zone_id) >= self.th["dest_limit"]:
+                return no(f"{z['name']} is already too full to bring more people in.")
+            srcs = sorted(((-self._fill(s), s) for s, sz in self.zones.items() if s != zone_id and sz["kind"] != "gate"
+                           and sz["occ"] >= 5 and self._walk(s, zone_id) <= self.th["max_walk_min"]))
+            if not srcs:
+                return no(f"Nobody is within a {int(self.th['max_walk_min'])} minute walk of {z['name']} to invite.")
+            src = srcs[0][1]
+            slots = max(5, round(0.10 * max(0, round(self.zones[src]["occ"]))))
+            why = f"You asked for a crowd at {z['name']} ({fill} full): {self.zones[src]['name']} is {self._walk(src, zone_id)} min away."
+            if z["terminals"] and z["kind"] in ("bar", "food", "sponsor"):
+                self._draft_go(src, zone_id, "organizer", why, slots=slots, manual=True)
+            else:
+                tiers = [{"label": "Your clip on the main screen", "kind": "status", "cost": 0.0, "funded_by": "organizer", "funded_by_name": "Organizer"}]
+                self._new_quest(kind="film", film_type="film_the_festival", proof="clip", source=src, dest=zone_id,
+                                title="Film the festival, not the stage",
+                                body=f"{z['name']} is quiet right now. Walk {self._walk(src, zone_id)} min, film the vibe there and upload your clip.",
+                                tiers=tiers, slots=slots, variants={}, why="organizer", reason=why[:120], option_id=None,
+                                window=self.th["offer_window_s"], manual=True)
+        qid = next(i for i in self.quests if i not in before)
+        return {"ok": True, "quest_id": qid, "mode": mode}
 
     # ------------------------------------------------------------------ taps
     def _rate(self, zid):
@@ -220,7 +270,7 @@ class FakeBackend:
             self._close(q, "filled")
         elif left <= 0:
             self._close(q, "expired")
-        elif q["kind"] == "go" and self._fill(q["source"]) <= self.th["cleared"]:
+        elif q["kind"] == "go" and not q.get("manual") and self._fill(q["source"]) <= self.th["cleared"]:
             self._close(q, "source_cleared")
         elif q["kind"] == "go" and self._fill(q["dest"]) >= self.th["dest_limit"]:
             self._close(q, "dest_filling")
@@ -319,7 +369,7 @@ class FakeBackend:
             occ = max(0, round(z["occ"]))
             zones.append({
                 "id": zid, "name": z["name"], "kind": z["kind"], "capacity": z["capacity"], "occupancy": occ,
-                "fill": round(occ / z["capacity"], 3), "crowded": occ / z["capacity"] >= th["crowded"], "shape": z["shape"],
+                "fill": round(occ / z["capacity"], 3), "crowded": occ / z["capacity"] >= th["crowded"], "suggest": self.suggest_mode(zid), "shape": z["shape"],
                 "source": "simulated", "simulated": True, "camera_key": z["camera_key"],
                 "idle": self._is_idle(zid), "tap_rate": round(self.tap_now[zid], 2) if zid in self.tap_now else None,
                 "terminals": len(z["terminals"]),

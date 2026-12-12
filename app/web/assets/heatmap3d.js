@@ -19,24 +19,24 @@ const GROUND_FS = `
 precision highp float;
 #define MAXZ ${MAXZ}
 uniform sampler2D uTex; uniform float uTime; uniform int uN;
-uniform vec4 uRect[MAXZ]; uniform float uHeat[MAXZ]; uniform float uCrowd[MAXZ]; uniform float uSeed[MAXZ];
+uniform vec4 uRect[MAXZ]; uniform float uHeat[MAXZ]; uniform float uCrowd[MAXZ]; uniform float uSeed[MAXZ]; uniform float uSel[MAXZ];
 uniform vec4 uSite; varying vec2 vUv; varying vec2 vW;
 float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
 float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
   return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }
 float fbm(vec2 p){ float a=0.5,s=0.0; for(int i=0;i<4;i++){ s+=a*vn(p); p=p*2.03+17.1; a*=0.5; } return s; }
 vec3 ramp(float h){
-  vec3 c0=vec3(0.07,0.06,0.30), c1=vec3(0.42,0.10,0.72), c2=vec3(0.92,0.12,0.62), c3=vec3(1.0,0.26,0.46), c4=vec3(1.0,0.55,0.16), c5=vec3(1.0,0.95,0.84);
-  vec3 c = mix(c0,c1,smoothstep(0.0,0.25,h)); c = mix(c,c2,smoothstep(0.2,0.5,h)); c = mix(c,c3,smoothstep(0.45,0.7,h));
-  c = mix(c,c4,smoothstep(0.65,0.88,h)); return mix(c,c5,smoothstep(0.86,1.0,h)); }
+  vec3 c0=vec3(0.10,0.62,0.40), c1=vec3(0.12,0.88,0.54), c2=vec3(1.0,0.18,0.58), c3=vec3(1.0,0.35,0.18), c4=vec3(1.0,0.60,0.16), c5=vec3(1.0,0.91,0.29);
+  vec3 c = mix(c0,c1,smoothstep(0.0,0.2,h)); c = mix(c,c2,smoothstep(0.3,0.52,h)); c = mix(c,c3,smoothstep(0.5,0.72,h));
+  c = mix(c,c4,smoothstep(0.7,0.88,h)); return mix(c,c5,smoothstep(0.88,1.0,h)); }
 float sdBox(vec2 p, vec2 c, vec2 hx, float r){ vec2 q = abs(p-c)-(hx-r); return length(max(q,0.0))+min(max(q.x,q.y),0.0)-r; }
 void main(){
   vec3 t = texture2D(uTex, vUv).rgb;
   float lum = dot(t, vec3(0.30,0.55,0.15));
-  vec3 navy = vec3(0.030,0.036,0.085), lift = vec3(0.20,0.17,0.34);
-  vec3 col = mix(navy, lift, pow(lum,1.8)*0.78);
+  vec3 navy = vec3(0.035,0.12,0.085), lift = vec3(0.17,0.44,0.32);
+  vec3 col = mix(navy, lift, pow(lum,1.6)*0.9);
   vec2 p = vW;
-  vec3 heat = vec3(0.0);
+  vec3 glow = vec3(0.0);
   for(int i=0;i<MAXZ;i++){
     if(i>=uN) break;
     vec4 R = uRect[i]; float hz = uHeat[i], cr = uCrowd[i], sd = uSeed[i];
@@ -58,17 +58,20 @@ void main(){
     float speck = on*smoothstep(0.32,0.05,dd);
     local += speck*0.16*hz;
     float vis = smoothstep(0.03,0.30,local);
-    heat += ramp(clamp(local,0.0,1.0)) * vis * w * (0.55+0.55*clamp(local,0.0,1.0));
-    heat += ramp(0.85) * cr * 0.32 * exp(-max(d,0.0)/24.0) * (0.55+0.45*pulse) * (1.0-w*0.4);
-    float e = exp(-abs(d)/1.25);
-    vec3 ec = mix(vec3(0.62,0.34,1.0), vec3(1.0,0.45,0.78), clamp(hz*1.4,0.0,1.0));
-    ec = mix(ec, vec3(1.0,0.72,0.52), cr);
-    heat += ec * e * (0.30 + 0.45*clamp(hz,0.0,1.0) + cr*(0.45+0.45*pulse));
+    float a = clamp(vis * w * (0.62+0.45*clamp(local,0.0,1.0)), 0.0, 1.0);
+    col = mix(col, ramp(clamp(local*0.9,0.0,1.0)), a * 0.94);
+    glow += vec3(1.0,0.91,0.29) * cr * 0.22 * exp(-max(d,0.0)/24.0) * (0.55+0.45*pulse) * (1.0-w*0.4);
+    float sel = uSel[i];
+    float e = exp(-abs(d)/(1.25 + 1.5*sel));
+    vec3 ec = mix(vec3(0.44,0.94,0.71), vec3(1.0,0.62,0.80), clamp((hz-0.4)*2.5,0.0,1.0));
+    ec = mix(ec, vec3(1.0,0.91,0.29), cr);
+    ec = mix(ec, vec3(1.0), sel*0.75);
+    glow += ec * e * (0.75 + 0.3*cr*pulse + 0.6*sel);
   }
-  col += heat;
+  col += glow;
   // fade the ground into the page background outside the site
   float sx = max(max(uSite.x - p.x, p.x - uSite.z), max(uSite.y - p.y, p.y - uSite.w));
-  col = mix(col, vec3(0.028,0.034,0.070), smoothstep(10.0, 150.0, sx));
+  col = mix(col, vec3(0.102,0.024,0.149), smoothstep(10.0, 150.0, sx));
   gl_FragColor = vec4(col, 1.0);
 }`;
 
@@ -80,11 +83,11 @@ const dotTexture = () => {
   const t = new THREE.CanvasTexture(c); return t;
 };
 
-export async function createHeatmap(host, info, zones0) {
+export async function createHeatmap(host, info, zones0, opts = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });   // throws without WebGL
   const gl = renderer.getContext();
   if (!gl) { renderer.dispose(); throw new Error('no webgl'); }
-  renderer.setClearColor(0x070913, 1);
+  renderer.setClearColor(0x1a0626, 1);
   host.innerHTML = '';
   const canvas = renderer.domElement; canvas.className = 'hm-canvas'; host.appendChild(canvas);
   const labelsEl = document.createElement('div'); labelsEl.className = 'hm-labels'; host.appendChild(labelsEl);
@@ -103,12 +106,12 @@ export async function createHeatmap(host, info, zones0) {
   const zones = zones0.slice(0, MAXZ);
   const zinfo = zones.map((z, i) => {
     const [x0, y0, x1, y1] = rectOf(z.shape);
-    return { z, id: z.id, cx: (x0 + x1) / 2, cz: (y0 + y1) / 2, hx: (x1 - x0) / 2, hz: (y1 - y0) / 2, heat: 0, heatT: 0, crowd: 0, crowdT: 0, seed: (i * 7.31 + 1.7) % 17, lab: null };
+    return { z, id: z.id, cx: (x0 + x1) / 2, cz: (y0 + y1) / 2, hx: (x1 - x0) / 2, hz: (y1 - y0) / 2, heat: 0, heatT: 0, crowd: 0, crowdT: 0, sel: 0, selT: 0, seed: (i * 7.31 + 1.7) % 17, lab: null };
   });
   const u = {
     uTex: { value: tex }, uTime: { value: 0 }, uN: { value: zinfo.length },
     uRect: { value: Array.from({ length: MAXZ }, (_, i) => new THREE.Vector4(zinfo[i]?.cx || 0, zinfo[i]?.cz || 0, zinfo[i]?.hx || 1, zinfo[i]?.hz || 1)) },
-    uHeat: { value: new Array(MAXZ).fill(0) }, uCrowd: { value: new Array(MAXZ).fill(0) }, uSeed: { value: zinfo.map((q) => q.seed).concat(new Array(MAXZ).fill(0)).slice(0, MAXZ) },
+    uHeat: { value: new Array(MAXZ).fill(0) }, uSel: { value: new Array(MAXZ).fill(0) }, uCrowd: { value: new Array(MAXZ).fill(0) }, uSeed: { value: zinfo.map((q) => q.seed).concat(new Array(MAXZ).fill(0)).slice(0, MAXZ) },
     uSite: { value: new THREE.Vector4(0, 0, W, H) },
   };
   const gmat = own(new THREE.ShaderMaterial({ uniforms: u, vertexShader: GROUND_VS, fragmentShader: GROUND_FS }));
@@ -119,17 +122,17 @@ export async function createHeatmap(host, info, zones0) {
   scene.add(ground);
 
   // ---- buildings ----
-  scene.add(own(new THREE.HemisphereLight(0x8a7cff, 0x120c24, 1.15)));
-  const sun = new THREE.DirectionalLight(0xffb0d8, 1.6); sun.position.set(-300, 500, 400); scene.add(sun);
-  const rim = new THREE.DirectionalLight(0x6a8cff, 0.7); rim.position.set(400, 200, -300); scene.add(rim);
-  const bside = own(new THREE.MeshStandardMaterial({ color: 0x262b57, roughness: 0.85, metalness: 0.1, flatShading: true, side: THREE.DoubleSide }));
-  const bcap = own(new THREE.MeshStandardMaterial({ color: 0x3b4280, roughness: 0.6, metalness: 0.1, emissive: 0x1d2152, emissiveIntensity: 0.8, flatShading: true, side: THREE.DoubleSide }));
-  const scap = own(new THREE.MeshStandardMaterial({ color: 0x4a2260, roughness: 0.6, metalness: 0.1, emissive: 0x7a1a58, emissiveIntensity: 0.9, flatShading: true, side: THREE.DoubleSide }));
-  const smat = own(new THREE.MeshStandardMaterial({ color: 0x2a1740, roughness: 0.7, metalness: 0.1, emissive: 0x4a0f3a, emissiveIntensity: 0.7, flatShading: true, side: THREE.DoubleSide }));
-  const topLine = own(new THREE.LineBasicMaterial({ color: 0x7b6ae0, transparent: true, opacity: 0.85 }));
-  const stageLine = own(new THREE.LineBasicMaterial({ color: 0xff3fa4 }));
-  const footLine = own(new THREE.LineBasicMaterial({ color: 0x4b4690, transparent: true, opacity: 0.55 }));
-  const outlineLine = own(new THREE.LineBasicMaterial({ color: 0x5b4fb5, transparent: true, opacity: 0.7 }));
+  scene.add(own(new THREE.HemisphereLight(0xc9a6ff, 0x1d0a2e, 1.25)));
+  const sun = new THREE.DirectionalLight(0xffd6ec, 1.5); sun.position.set(-300, 500, 400); scene.add(sun);
+  const rim = new THREE.DirectionalLight(0xb48cff, 0.6); rim.position.set(400, 200, -300); scene.add(rim);
+  const bside = own(new THREE.MeshStandardMaterial({ color: 0x3a1157, roughness: 0.85, metalness: 0.05, flatShading: true, side: THREE.DoubleSide }));
+  const bcap = own(new THREE.MeshStandardMaterial({ color: 0x5b1d82, roughness: 0.6, metalness: 0.05, emissive: 0x3a1157, emissiveIntensity: 0.7, flatShading: true, side: THREE.DoubleSide }));
+  const scap = own(new THREE.MeshStandardMaterial({ color: 0xff2e93, roughness: 0.55, metalness: 0.05, emissive: 0xc41a6c, emissiveIntensity: 0.8, flatShading: true, side: THREE.DoubleSide }));
+  const smat = own(new THREE.MeshStandardMaterial({ color: 0xc41a73, roughness: 0.7, metalness: 0.05, emissive: 0x7a0f48, emissiveIntensity: 0.6, flatShading: true, side: THREE.DoubleSide }));
+  const topLine = own(new THREE.LineBasicMaterial({ color: 0xb04fd6, transparent: true, opacity: 0.9 }));
+  const stageLine = own(new THREE.LineBasicMaterial({ color: 0xffd0e6 }));
+  const footLine = own(new THREE.LineBasicMaterial({ color: 0x8a3dbd, transparent: true, opacity: 0.6 }));
+  const outlineLine = own(new THREE.LineBasicMaterial({ color: 0x2fbf85, transparent: true, opacity: 0.75 }));
   const loop = (poly, y, mat) => {
     const g = own(new THREE.BufferGeometry().setFromPoints(poly.map((p) => new THREE.Vector3(p[0], y, p[1]))));
     const l = new THREE.LineLoop(g, mat); scene.add(l); return l;
@@ -164,8 +167,8 @@ export async function createHeatmap(host, info, zones0) {
     const mat = own(new THREE.PointsMaterial({ size, map: dotTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: false }));
     const p = new THREE.Points(geo, mat); p.frustumCulled = false; scene.add(p); return { p, geo, mat };
   };
-  const pulses = mkPoints(11); pulses.mat.color.set(0x5fe6ff);
-  const walkers = mkPoints(13); walkers.mat.color.set(0xffffff);
+  const pulses = mkPoints(11); pulses.mat.color.set(0x1fe08a);
+  const walkers = mkPoints(13); walkers.mat.color.set(0xd9ffee);
   const zpos = Object.fromEntries(zinfo.map((q) => [q.id, q]));
   const arcOf = (a, b) => {
     const A = zpos[a], B = zpos[b]; if (!A || !B) return null;
@@ -177,7 +180,7 @@ export async function createHeatmap(host, info, zones0) {
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     uniforms: { uTime: u.uTime, uDraft: { value: draft ? 1 : 0 } },
     vertexShader: 'varying float vA; void main(){ vA = uv.x; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-    fragmentShader: 'varying float vA; uniform float uTime; uniform float uDraft; void main(){ float s = 0.5+0.5*sin((vA*9.0 - uTime*1.6)*6.2831); float a = uDraft>0.5 ? 0.16 : 0.20+0.30*s*s; vec3 c = uDraft>0.5 ? vec3(0.6,0.55,0.95) : mix(vec3(0.25,0.85,1.0), vec3(0.85,1.0,1.0), s*s); gl_FragColor = vec4(c*a*2.0, a); }',
+    fragmentShader: 'varying float vA; uniform float uTime; uniform float uDraft; void main(){ float s = 0.5+0.5*sin((vA*9.0 - uTime*1.6)*6.2831); float a = uDraft>0.5 ? 0.16 : 0.20+0.30*s*s; vec3 c = uDraft>0.5 ? vec3(0.75,0.65,0.95) : mix(vec3(0.12,0.88,0.54), vec3(0.85,1.0,0.93), s*s); gl_FragColor = vec4(c*a*2.0, a); }',
   }));
   const mats = { live: flowMat(false), draft: flowMat(true) };
   let routes = [], routeKey = '', curveCache = {};
@@ -204,17 +207,18 @@ export async function createHeatmap(host, info, zones0) {
   // ---- labels ----
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   for (const q of zinfo) {
-    const d = document.createElement('div'); d.className = 'hm-l';
-    d.innerHTML = `<span class="hm-n">${esc(clean(q.z.name))}</span><span class="hm-v"><b>0</b><i>people</i></span><span class="hm-c" hidden>crowded</span>`;
+    const d = document.createElement('div'); d.className = 'hm-l'; d.tabIndex = 0; d.setAttribute('role', 'button'); d.dataset.z = q.id;
+    d.setAttribute('aria-label', `${clean(q.z.name)}. Choose an action for this area`);
+    d.addEventListener('click', () => opts.onPick && opts.onPick(q.id, d));
+    d.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); opts.onPick && opts.onPick(q.id, d); } });
+    d.innerHTML = `<span class="hm-n">${esc(clean(q.z.name))}</span><span class="hm-v"><b>0%</b><i>0 people</i></span><span class="hm-c" hidden>crowded</span>`;
     labelsEl.appendChild(d);
-    q.lab = { el: d, b: d.querySelector('b'), c: d.querySelector('.hm-c'), w: 0, h: 0, sel: 0, x: 0, y: 0, txt: '' };
+    q.lab = { el: d, b: d.querySelector('b'), p: d.querySelector('i'), c: d.querySelector('.hm-c'), w: 0, h: 0, sel: 0, x: 0, y: 0, txt: '' };
     q.lab.line = document.createElementNS(NS, 'line'); leads.appendChild(q.lab.line);
     q.lab.dot = document.createElementNS(NS, 'circle'); q.lab.dot.setAttribute('r', 2.2); leads.appendChild(q.lab.dot);
   }
 
   const bl = bnames.map((n) => { const d = document.createElement('div'); d.className = 'hm-b'; d.textContent = n.name; labelsEl.appendChild(d); return { ...n, el: d }; });
-  const chip = document.createElement('div'); chip.className = 'hm-chip'; chip.innerHTML = '<i></i><span>Live crowd heat map</span>'; host.appendChild(chip);
-  let chipLive = null;
 
   // ---- camera and orbit ----
   const site = [[0, 0], [W, 0], [W, H], [0, H]];
@@ -232,16 +236,18 @@ export async function createHeatmap(host, info, zones0) {
     const fx0 = Math.min(...all.map((p) => p[0])), fx1 = Math.max(...all.map((p) => p[0]));
     const fz0 = Math.min(...all.map((p) => p[1])), fz1 = Math.max(...all.map((p) => p[1]));
     const pts = all;
+    const hh = host.clientHeight || 1, pad = opts.pads ? opts.pads() : { top: 0, bottom: 0 };
+    const yTop = 0.9 - 2 * pad.top / hh, yBot = -0.9 + 2 * pad.bottom / hh, yMid = (yTop + yBot) / 2;
     view.yaw = YAW0; view.el = 63 * Math.PI / 180; view.zoom = 1; base.tx = (fx0 + fx1) / 2; base.tz = (fz0 + fz1) / 2;
     for (let it = 0; it < 5; it++) {
       let lo = 150, hi = 6000;
       for (let k = 0; k < 30; k++) {
         const mid = (lo + hi) / 2; base.d = mid; place();
-        const ok = pts.every(([x, z]) => { const p = ndcOf(x, 0, z); return Math.abs(p.x) <= 0.93 && Math.abs(p.y) <= 0.9; });
+        const ok = pts.every(([x, z]) => { const p = ndcOf(x, 0, z); return Math.abs(p.x) <= 0.93 && p.y <= yTop && p.y >= yBot; });
         ok ? (hi = mid) : (lo = mid);
       }
       base.d = hi; place();
-      const ys = pts.map(([x, z]) => ndcOf(x, 0, z).y), cy = (Math.max(...ys) + Math.min(...ys)) / 2;
+      const ys = pts.map(([x, z]) => ndcOf(x, 0, z).y), cy = (Math.max(...ys) + Math.min(...ys)) / 2 - yMid;
       const xs = pts.map(([x, z]) => ndcOf(x, 0, z).x), cx = (Math.max(...xs) + Math.min(...xs)) / 2, kk = base.d * Math.tan(camera.fov * Math.PI / 360);
       const kx = kk * camera.aspect * 0.9, ky = kk / Math.sin(view.el) * 0.9, sy = Math.sin(view.yaw), cyw = Math.cos(view.yaw);
       base.tx += cx * kx * cyw + cy * ky * -sy; base.tz += cx * kx * -sy + cy * ky * -cyw;
@@ -257,14 +263,33 @@ export async function createHeatmap(host, info, zones0) {
   };
   let dirty = true;
   let drag = null;
-  const onDown = (e) => { drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); canvas.classList.add('grab'); };
+  const ray = new THREE.Raycaster(), gplane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitv = new THREE.Vector3();
+  const zoneAt = (e) => {   // which area is under the pointer: the ground point, tested against the zone shapes (smallest wins)
+    const r = canvas.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+    if (!ray.ray.intersectPlane(gplane, hitv)) return null;
+    let best = null;
+    for (const q of zinfo) {
+      const inside = q.z.shape && q.z.shape.length > 2 ? inPoly(hitv.x, hitv.z, q.z.shape) : Math.abs(hitv.x - q.cx) <= q.hx && Math.abs(hitv.z - q.cz) <= q.hz;
+      if (inside && (!best || q.hx * q.hz < best.hx * best.hz)) best = q;
+    }
+    return best;
+  };
+  let moved = false, downAt = null;
+  const onDown = (e) => { drag = { x: e.clientX, y: e.clientY }; downAt = { x: e.clientX, y: e.clientY }; moved = false; canvas.style.cursor = ''; canvas.setPointerCapture(e.pointerId); canvas.classList.add('grab'); };
   const onMove = (e) => {
-    if (!drag) return;
+    if (!drag) { canvas.style.cursor = zoneAt(e) ? 'pointer' : ''; return; }
+    if (downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 6) moved = true;   // a drag that orbits the camera is not a click
+    if (!moved) return;
     view.yaw = clamp(view.yaw - (e.clientX - drag.x) * 0.0035, YAW0 - 0.4, YAW0 + 0.4);
     view.el = clamp(view.el + (e.clientY - drag.y) * 0.0028, 40 * Math.PI / 180, 72 * Math.PI / 180);
     drag = { x: e.clientX, y: e.clientY }; place(); dirty = true;
   };
-  const onUp = (e) => { drag = null; canvas.classList.remove('grab'); try { canvas.releasePointerCapture(e.pointerId); } catch (_) { /* gone */ } };
+  const onUp = (e) => {
+    const wasClick = drag && !moved && e.type === 'pointerup';
+    drag = null; canvas.classList.remove('grab'); try { canvas.releasePointerCapture(e.pointerId); } catch (_) { /* gone */ }
+    if (wasClick && opts.onPick) { const q = zoneAt(e); opts.onPick(q ? q.id : null, q ? q.lab.el : null); }
+  };
   const onWheel = (e) => { e.preventDefault(); view.zoom = clamp(view.zoom * (e.deltaY > 0 ? 1.06 : 0.94), 0.72, 1.3); place(); dirty = true; };
   const onDbl = () => { fit(); dirty = true; };
   canvas.addEventListener('pointerdown', onDown); canvas.addEventListener('pointermove', onMove); canvas.addEventListener('pointerup', onUp);
@@ -282,7 +307,7 @@ export async function createHeatmap(host, info, zones0) {
       }
       L.zb = [x0, y0, x1, y1]; L.w = L.el.offsetWidth; L.h = L.el.offsetHeight; return q;
     }).sort((a, b) => (b.crowd > 0.5) - (a.crowd > 0.5) || b.z.occupancy - a.z.occupancy);
-    const placed = [], g = 5;
+    const placed = [], g = 5, pd = opts.pads ? opts.pads() : { top: 0, bottom: 0 };
     for (const n of bl) {
       const p = ndcOf(n.x, n.y, n.z), x = (p.x * 0.5 + 0.5) * w, y = (-p.y * 0.5 + 0.5) * h, bw = n.el.offsetWidth, bh = n.el.offsetHeight;
       n.el.style.transform = `translate(${(x - bw / 2).toFixed(1)}px,${(y - bh / 2).toFixed(1)}px)`;
@@ -296,7 +321,7 @@ export async function createHeatmap(host, info, zones0) {
         [x1 - bw * 0.2, y0 - g - bh], [x0 - bw * 0.8, y0 - g - bh], [x1 - bw * 0.2, y1 + g], [x0 - bw * 0.8, y1 + g],
         [cx - bw / 2, y0 - 2 * g - 2 * bh - 8], [cx - bw / 2, y1 + 2 * g + bh + 8], [x1 + 3 * g + bw * 0.4, cy - bh / 2 - bh], [x0 - 3 * g - bw * 1.4, cy - bh / 2 - bh],
         [x1 + 3 * g + bw * 0.4, cy - bh / 2 + bh], [x0 - 3 * g - bw * 1.4, cy - bh / 2 + bh]]
-        .map(([x, y]) => [clamp(x, 4, w - bw - 4), clamp(y, 4, h - bh - 4)]);
+        .map(([x, y]) => [clamp(x, 4, w - bw - 4), clamp(y, pd.top + 2, h - bh - pd.bottom - 2)]);
       const box = (c) => [c[0], c[1], c[0] + bw, c[1] + bh];
       const clearZone = (c) => !zinfo.some((o) => o !== q && hit(box(c), [o.lab.zb[0] + 6, o.lab.zb[1] + 6, o.lab.zb[2] - 6, o.lab.zb[3] - 6]));
       const order = [L.sel, ...cand.keys()].filter((v, i2, a2) => a2.indexOf(v) === i2);
@@ -327,14 +352,13 @@ export async function createHeatmap(host, info, zones0) {
       const x = z.per_m2 != null ? z.per_m2 / REF : z.fill;
       q.heatT = z.crowded ? Math.max(0.93, Math.pow(clamp(x, 0, 1), 0.72)) : Math.min(0.8, Math.pow(clamp(x, 0, 1), 0.72));
       q.crowdT = z.crowded ? 1 : 0;
-      const txt = fmt(z.occupancy) + (z.crowded ? '!' : '');
+      const pc = Math.round((Number(z.fill) || 0) * 100) + '%', txt = pc + ' ' + fmt(z.occupancy) + (z.crowded ? '!' : '');
       if (q.lab.txt !== txt) {
-        q.lab.txt = txt; q.lab.b.textContent = fmt(z.occupancy); q.lab.c.hidden = !z.crowded;
-        q.lab.el.title = `${clean(z.name)}: ${fmt(z.occupancy)} people` + (z.per_m2 != null ? `, ${Number(z.per_m2).toFixed(2)} per m²` : '');
+        q.lab.txt = txt; q.lab.b.textContent = pc; q.lab.p.textContent = fmt(z.occupancy) + ' people'; q.lab.c.hidden = !z.crowded;
+        q.lab.el.title = `${clean(z.name)}: ${pc} full, ${fmt(z.occupancy)} people` + (z.per_m2 != null ? `, ${Number(z.per_m2).toFixed(2)} per m²` : '');
+        q.lab.el.setAttribute('aria-label', `${clean(z.name)}, ${pc} full, ${fmt(z.occupancy)} people${z.crowded ? ', crowded' : ''}. Choose an action for this area`);
       }
     }
-    const live = !!(s.feed && s.feed.live);
-    if (live !== chipLive) { chipLive = live; chip.classList.toggle('live', live); chip.lastChild.textContent = live ? 'Live crowd heat map' : 'Crowd heat map \u00b7 simulated'; }
     setRoutes(s.quests); setMovers(s.movers || [], s.quests, s.speed);
     dirty = true;
   };
@@ -368,8 +392,8 @@ export async function createHeatmap(host, info, zones0) {
     const dt = Math.min(0.25, (now - last) / 1000); last = now;
     const k = 1 - Math.exp(-dt / 0.38);   // about one second to settle
     zinfo.forEach((q, i) => {
-      q.heat += (q.heatT - q.heat) * k; q.crowd += (q.crowdT - q.crowd) * k;
-      u.uHeat.value[i] = q.heat; u.uCrowd.value[i] = q.crowd;
+      q.heat += (q.heatT - q.heat) * k; q.crowd += (q.crowdT - q.crowd) * k; q.sel += (q.selT - q.sel) * Math.min(1, k * 2);
+      u.uHeat.value[i] = q.heat; u.uCrowd.value[i] = q.crowd; u.uSel.value[i] = q.sel;
     });
     const t = (now - t0) / 1000; u.uTime.value = t;
     dotsAt(t); layout();
@@ -383,6 +407,9 @@ export async function createHeatmap(host, info, zones0) {
 
   return {
     update, set onLost(f) { lostCb = f; },
+    setSelected(id) { zinfo.forEach((q) => { q.selT = q.id === id ? 1 : 0; q.lab.el.classList.toggle('sel', q.id === id); }); dirty = true; },
+    labelEl(id) { return zpos[id] ? zpos[id].lab.el : null; },
+    refit() { fit(); dirty = true; },
     dispose() {
       if (!alive) return; alive = false;
       cancelAnimationFrame(raf); ro.disconnect();
