@@ -428,6 +428,15 @@ class FakeBackend:
                           "level": 1, "active": None, "result": None, "done": 0}
         return fid
 
+    def zone_list(self):
+        return [{"id": zid, "name": z["name"], "kind": z.get("kind")} for zid, z in self.zones.items()]
+
+    def place_fan(self, fid, zone_id):
+        if zone_id not in self.zones or fid not in self.fans:
+            return False
+        self.fans[fid]["zone"] = zone_id
+        return True
+
     def _reward(self, q):
         t = q["tiers"][q["tier_index"]]
         return {"label": t["label"], "kind": t["kind"], "tier": q["tier_index"], "tiers": len(q["tiers"])}

@@ -792,7 +792,7 @@ class QuestEngine:
             if room <= 0 or len(q.accepted) >= q.slots:
                 continue
             allowed = set(q.taste_filter) if q.taste_filter else (set(q.variants) if q.audience == "narrow" and q.variants else None)
-            pool = []
+            pool, phones = [], []
             for fid in w._by_zone[q.source_zone]:
                 if fid in q.offered_to:
                     continue
@@ -801,16 +801,23 @@ class QuestEngine:
                     continue
                 if f.active_quest_id is not None or f.cooldown_until > now:
                     continue
+                if f.kind == "phone" and (allowed is None or q.id in self._manual or allowed.intersection(f.tastes)):
+                    phones.append(fid)          # a real phone in the area is always offered first (an organizer request skips the taste filter)
+                    continue
                 if allowed is not None and not allowed.intersection(f.tastes):
                     continue
                 pool.append(fid)
-            if not pool:
+            if not pool and not phones:
                 continue
             budget = min(int(th["offer_batch"]), room)
-            if w.feed_live:
-                chosen = self._pick_parties(q, pool, budget)
+            chosen = phones[:budget]
+            budget -= len(chosen)
+            if not pool or budget <= 0:
+                pass
+            elif w.feed_live:
+                chosen += self._pick_parties(q, pool, budget)
             else:
-                chosen = self.rng.sample(pool, min(budget, len(pool)))
+                chosen += self.rng.sample(pool, min(budget, len(pool)))
             for fid in chosen:
                 q.offered_to.add(fid)
                 q.offer_order.append(fid)

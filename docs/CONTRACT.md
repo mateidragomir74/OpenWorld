@@ -250,6 +250,7 @@ Edits are 1080×1920, H.264 + AAC, 30 fps, with the caption and a visible "AI-ed
 ## Server (`server.py`)
 
 - Pages: `/` organizer, `/fan` fan (needs `?j=<join token>`), `/artist`, `/sponsor/{id}`.
+- Test phone (organizer token): page `/phone`; `POST /api/phone/join {zone_id?, sid?}` returns `{sid, zones[{id, name, kind}], festival, state}` (a phone fan, new or the one behind `sid`, standing in `zone_id`); `POST /api/phone/{sid}/zone/{zone_id}` moves it (404 `no_zone`). The page then uses `/ws/fan/{sid}` and the fan accept/complete routes. When a quest is offered, phone fans in its source area are offered first, before the random batch; an organizer-requested quest (`draft_for`) skips the taste filter for them.
 - WebSockets: `/ws/organizer`, `/ws/fan/{session_id}`. Each sends a full snapshot on connect, then events.
 - REST: `POST /api/fan/join`, `POST /api/fan/{sid}/accept/{qid}`, `POST /api/fan/{sid}/complete/{qid}`, `POST /api/fan/{sid}/clip/{qid}` (multipart), `POST /api/quests/{qid}/approve`, `POST /api/quests/{qid}/reject`, `POST /api/zones/{zone_id}/quest`, `POST /api/autopilot`, `POST /api/scenario/{name}`, `GET /api/snapshot`, `GET /api/artist/pack`, `GET /api/sponsor/{id}`, `GET /camera.mjpg`, `GET /qr.png`.
 - A one-second loop runs the scenario, the tap feed and the engine, then broadcasts.

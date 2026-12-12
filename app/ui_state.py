@@ -337,6 +337,16 @@ class RealBackend:
         fan = self.world.add_phone_fan(f"Fan {26 + self.fans_n}", tastes, self.world.role("join"))
         return fan.id
 
+    def zone_list(self) -> list[dict]:
+        return [{"id": zid, "name": z.name, "kind": z.kind} for zid, z in self.world.zones.items()]
+
+    def place_fan(self, fan_id: str, zone_id: str) -> bool:
+        """Organizer-only test phone: stand this phone fan in another area (it leaves one zone, joins the other)."""
+        if zone_id not in self.world.zones or fan_id not in self.world.fans:
+            return False
+        self.world.move(fan_id, zone_id)
+        return True
+
     def _reward_dict(self, q, tier_idx: int) -> dict:
         r = q.reward_tiers[min(tier_idx, len(q.reward_tiers) - 1)]
         return {"label": r.label, "kind": r.kind, "tier": tier_idx, "tiers": len(q.reward_tiers)}

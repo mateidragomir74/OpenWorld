@@ -913,6 +913,53 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
             out["pm"] = True
         return out
 
+    # ---- test phone: an organizer-only fan the organizer can stand in any area ---------------
+    @app.get("/phone")
+    async def phone_page(request: Request):
+        if not org_ok(request):
+            return deny_org()
+        return keep_token(request) or page("phone.html")
+
+    @app.post("/api/phone/join")
+    async def phone_join(request: Request):
+        """Body {"zone_id", "sid"?}: a phone fan (new, or the one behind `sid`) standing in that area. Organizer only."""
+        if not org_ok(request):
+            return deny_org()
+        try:
+            body = await request.json()
+        except Exception:  # noqa: BLE001
+            body = {}
+        body = body if isinstance(body, dict) else {}
+        with lock:
+            zones = backend.zone_list()
+            zid = body.get("zone_id") if body.get("zone_id") in {z["id"] for z in zones} else None
+            sid = body.get("sid") if body.get("sid") in sessions else None
+            if sid is None:
+                if len(sessions) >= MAX_SESSIONS:
+                    return err(503, "full", "The demo is full.")
+                tastes = list(backend.config["tastes"])[:2] or ["pop"]
+                sid = secrets.token_urlsafe(16)
+                sessions[sid] = backend.add_fan(tastes)
+            if zid:
+                backend.place_fan(sessions[sid], zid)
+            out = {"sid": sid, "zones": zones, "festival": backend.config.get("festival", ""), "state": fan_payload(sid)}
+        await broadcast()
+        return out
+
+    @app.post("/api/phone/{sid}/zone/{zone_id}")
+    async def phone_move(sid: str, zone_id: str, request: Request):
+        if not org_ok(request):
+            return deny_org()
+        if not sid_ok(sid):
+            return err(401, "bad_session", "This phone is gone (the app restarted). Reload the page.")
+        with lock:
+            ok = backend.place_fan(sessions[sid], zone_id)
+            state = fan_payload(sid) if ok else None
+        if not ok:
+            return err(404, "no_zone", "That area is not on the map.")
+        await broadcast()
+        return {"ok": True, "state": state}
+
     @app.get("/api/fan/config")
     async def fan_config(request: Request):
         if not hmac.compare_digest(request.query_params.get("j", "").encode(), join_token.encode()):
