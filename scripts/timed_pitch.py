@@ -238,7 +238,7 @@ receipts = {}
 
 def open_receipt():
     time.sleep(CLICK_S)
-    for sp in ("lumo", "fizzo"):
+    for sp in ("heineken", "cocacola"):
         r = c.get(f"{BASE}/api/sponsor/{sp}", params={"k": ORG})
         if r.status_code == 200:
             b = r.json()

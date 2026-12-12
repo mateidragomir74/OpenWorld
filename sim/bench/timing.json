@@ -95,5 +95,83 @@
   "encode_s": 42.2,
   "evaluate_s": 218.1,
   "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4050 Laptop GPU (0x000028E1) Direct3D11 vs_5_0 ps_5_0, D3D11)"
+ },
+ "4k_w_overcast": {
+  "capture_s": 108.5,
+  "frames": 270,
+  "frames_per_s": 3.55,
+  "encode_s": 29.0,
+  "evaluate_s": 253.0,
+  "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4050 Laptop GPU (0x000028E1) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "size": [
+   3840,
+   2160
+  ],
+  "capture_fps": 6
+ },
+ "4k_w_haze": {
+  "capture_s": 89.3,
+  "frames": 270,
+  "frames_per_s": 5.72,
+  "encode_s": 39.7,
+  "evaluate_s": 186.7,
+  "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4050 Laptop GPU (0x000028E1) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "size": [
+   3840,
+   2160
+  ],
+  "capture_fps": 6
+ },
+ "4k_w_fog": {
+  "capture_s": 74.5,
+  "frames": 270,
+  "frames_per_s": 6.11,
+  "encode_s": 27.8,
+  "evaluate_s": 174.9,
+  "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4050 Laptop GPU (0x000028E1) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "size": [
+   3840,
+   2160
+  ],
+  "capture_fps": 6
+ },
+ "4k_w_rain": {
+  "capture_s": 97.9,
+  "frames": 270,
+  "frames_per_s": 3.93,
+  "encode_s": 26.7,
+  "evaluate_s": 186.3,
+  "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4050 Laptop GPU (0x000028E1) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "size": [
+   3840,
+   2160
+  ],
+  "capture_fps": 6
+ },
+ "4k_w_dusk": {
+  "capture_s": 120.8,
+  "frames": 270,
+  "frames_per_s": 6.02,
+  "encode_s": 22.5,
+  "evaluate_s": 167.8,
+  "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4050 Laptop GPU (0x000028E1) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "size": [
+   3840,
+   2160
+  ],
+  "capture_fps": 6
+ },
+ "4k_w_night": {
+  "capture_s": 62.9,
+  "frames": 270,
+  "frames_per_s": 6.45,
+  "encode_s": 20.2,
+  "evaluate_s": 151.2,
+  "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4050 Laptop GPU (0x000028E1) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "size": [
+   3840,
+   2160
+  ],
+  "capture_fps": 6
  }
 }

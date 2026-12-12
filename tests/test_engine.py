@@ -3,6 +3,7 @@ import math
 
 import pytest
 
+from app.core.models import quest_public
 from app.quests.drafting import ClaudeCliDrafter, TemplateDrafter
 from tests.conftest import build_env
 
@@ -34,12 +35,75 @@ def tap_proof(e, q):
     return {"type": "tap", "terminal_id": e.world.zones[q.dest_zone].terminals[0]}
 
 
+def no_bar_sponsors(e):
+    """Force venue reward tiers for bars: no sponsor that funds bars has budget left."""
+    for sid in ("heineken", "lumo"):
+        e.world.sponsors[sid]["budget"] = 0
+
+
+def test_sponsor_funding_rule():
+    e = calm()
+    funds = {sid: {z for z in e.world.zones if e.engine._funds(s, z)} for sid, s in e.world.sponsors.items()}
+    assert funds["heineken"] == {"bar_nord", "bar_sud"}
+    assert funds["cocacola"] == {"sponsor_wall", "food_court"}
+    assert funds["lumo"] == {"bar_nord", "bar_sud", "food_court"}
+    assert e.world.zones["sponsor_wall"].name == "Coca-Cola Wall"
+
+
+def menu_env():
+    """A known menu: main_front crowded, bar_nord/bar_sud 20%, food_court 30%, sponsor_wall 10%."""
+    e = calm()
+    for zid, n in (("main_front", 3800), ("bar_nord", 100), ("bar_sud", 100), ("food_court", 360), ("sponsor_wall", 30)):
+        e.world.set_base(zid, n)
+    return e
+
+
+def drafted_go_quest(e):
+    return draft(e)
+
+
+def test_go_menu_lists_every_funding_option():
+    e = menu_env()
+    ids = {o["option_id"] for o in e.engine._go_menu("main_front")}
+    assert {"bar_nord:heineken", "bar_nord:lumo", "bar_nord:venue", "bar_sud:heineken",
+            "food_court:cocacola", "food_court:lumo", "food_court:venue", "sponsor_wall:cocacola"} <= ids
+    assert not any(i.startswith(("main_back:", "side_deck:", "gate:")) for i in ids)
+
+
+def test_go_menu_skips_full_destination():
+    e = menu_env()
+    e.world.set_base("bar_sud", 450)  # 90%, above dest_limit 0.85
+    assert not any(o["zone_id"] == "bar_sud" for o in e.engine._go_menu("main_front"))
+
+
+def test_template_picks_closest_and_first_sponsor_with_reason():
+    e = menu_env()
+    q = drafted_go_quest(e)
+    assert q.option_id == "bar_nord:heineken" and q.sponsor_id == "heineken"
+    assert q.reason == "Closest place with room: 3 min, 20% full. Heineken pays."
+    assert quest_public(q)["reason"] == q.reason and quest_public(q)["option_id"] == "bar_nord:heineken"
+
+
+def test_go_menu_drops_exhausted_sponsor():
+    e = menu_env()
+    e.world.sponsors["heineken"]["budget"] = 0
+    assert "bar_nord:heineken" not in {o["option_id"] for o in e.engine._go_menu("main_front")}
+    assert drafted_go_quest(e).option_id == "bar_nord:lumo"
+
+
+def test_film_quests_have_a_reason():
+    e = calm()
+    e.step(15, use_crowd=False)
+    films = [q for q in e.world.quests.values() if q.kind == "film"]
+    assert films and all(0 < len(q.reason) <= 120 and q.option_id for q in films)
+
+
 # ------------------------------------------------------------------ triggers
-def test_go_quest_drafted_for_crowded_source_with_lumo_funded_bar():
+def test_go_quest_drafted_for_crowded_source_with_heineken_funded_bar():
     e = calm()
     q = draft(e)
     assert q.source_zone == "main_front" and q.dest_zone == "bar_nord" and q.proof == "tap"
-    assert q.sponsor_id == "lumo" and q.fee_per_visitor == 3.0 and [t.cost for t in q.reward_tiers] == [12.0]
+    assert q.sponsor_id == "heineken" and q.fee_per_visitor == 3.0 and [t.cost for t in q.reward_tiers] == [12.0]
     assert q.status == "draft" and q.drafted_by == "template" and q.created_at > 0
     assert len(q.title) <= 40 and len(q.body) <= 140 and q.variants
     assert all(len(v["title"]) <= 40 and len(v["body"]) <= 140 for v in q.variants.values())
@@ -83,7 +147,7 @@ def test_film_triggers():
     e.step(15, use_crowd=False)
     by = {q.film_type: q for q in e.world.quests.values() if q.kind == "film"}
     assert by["dispersal_angle"].source_zone == "main_front" and by["dispersal_angle"].dest_zone == "side_deck"
-    assert by["film_the_festival"].dest_zone == "sponsor_wall" and by["film_the_festival"].sponsor_id == "fizzo"
+    assert by["film_the_festival"].dest_zone == "sponsor_wall" and by["film_the_festival"].sponsor_id == "cocacola"
     assert by["film_the_festival"].fee_per_clip == 6.0 and by["film_the_festival"].proof == "clip"
     assert "first_set_crew" not in by and "drop_your_clip" not in by  # Miru is 25 min away; nothing ended
     e.scenario.apply("small_set_soon")
@@ -271,7 +335,7 @@ def test_arrival_is_refused_if_destination_filled_by_the_background_crowd():
 # --------------------------------------------------- invariant: budget
 def test_invariant_spent_never_exceeds_budget_cap_and_quest_closes_on_budget():
     e = calm()
-    e.world.sponsors["lumo"]["budget"] = 0  # venue tiers: tier 0 costs 2 lei
+    no_bar_sponsors(e)  # venue tiers: tier 0 costs 2 lei
     e.engine.nightly_budget = 100.0
     q = draft(e)
     assert e.engine.approve(q.id)["ok"] and q.budget_cap == 100.0
@@ -294,7 +358,7 @@ def test_invariant_spent_never_exceeds_budget_cap_and_quest_closes_on_budget():
 
 def test_autopilot_respects_nightly_budget():
     e = calm(autopilot=True)
-    e.world.sponsors["lumo"]["budget"] = 0
+    no_bar_sponsors(e)
     e.engine.nightly_budget = 100.0  # cannot cover 182 slots x 2 lei at tier 0
     e.step(15, n=3, use_crowd=False)
     go = [q for q in e.world.quests.values() if q.kind == "go" and q.source_zone == "main_front"]
@@ -307,7 +371,7 @@ def test_autopilot_respects_nightly_budget():
 # ----------------------------------------------------- escalation
 def test_escalation_rises_on_schedule_then_widens_then_stops():
     e = calm()
-    e.world.sponsors["lumo"]["budget"] = 0  # three venue tiers
+    no_bar_sponsors(e)  # three venue tiers
     q = draft(e)
     assert e.engine.approve(q.id)["ok"] and len(q.reward_tiers) == 3 and q.audience == "narrow"
     t0 = q.approved_at
@@ -323,7 +387,7 @@ def test_escalation_rises_on_schedule_then_widens_then_stops():
 
 def test_escalation_never_goes_past_what_the_budget_can_pay():
     e = calm()
-    e.world.sponsors["lumo"]["budget"] = 0
+    no_bar_sponsors(e)
     e.engine.nightly_budget = 300.0  # tier 1 would need ~91 slots x 10 lei
     q = draft(e)
     assert e.engine.approve(q.id)["ok"]
@@ -333,7 +397,7 @@ def test_escalation_never_goes_past_what_the_budget_can_pay():
 
 def test_tier_does_not_rise_once_slots_are_full():
     e = calm()
-    e.world.sponsors["lumo"]["budget"] = 0
+    no_bar_sponsors(e)
     q = draft(e)
     assert e.engine.approve(q.id, {"slots": 4})["ok"]
     e.step(15, use_crowd=False)
@@ -346,7 +410,7 @@ def test_tier_does_not_rise_once_slots_are_full():
 
 def test_no_escalation_when_enough_have_accepted():
     e = calm()
-    e.world.sponsors["lumo"]["budget"] = 0
+    no_bar_sponsors(e)
     q = draft(e)
     assert e.engine.approve(q.id, {"slots": 10})["ok"]
     e.step(15, use_crowd=False)
@@ -467,9 +531,9 @@ def test_sponsor_fee_and_stats_after_completions():
         e.engine.complete(f, q.id, tap_proof(e, q))
     s = e.engine.stats()
     assert s["simulated"] is True and s["people_moved"] == 10
-    assert s["sponsors"]["lumo"]["visitors"] == 10 and s["sponsors"]["lumo"]["fee_total"] == 30.0
-    assert s["sponsors"]["lumo"]["reward_cost"] == 120.0 and s["reward_cost"] == 120.0
-    assert s["sponsors"]["fizzo"]["visitors"] == 0 and s["sponsor_fee_total"] == 30.0
+    assert s["sponsors"]["heineken"]["visitors"] == 10 and s["sponsors"]["heineken"]["fee_total"] == 30.0
+    assert s["sponsors"]["heineken"]["reward_cost"] == 120.0 and s["reward_cost"] == 120.0
+    assert s["sponsors"]["cocacola"]["visitors"] == 0 and s["sponsor_fee_total"] == 30.0
     assert s["quests"]["active"] >= 1 and s["quests"]["total"] == len(e.world.quests)
     src = s["by_source"]["main_front"]
     assert src["before"] == pytest.approx(0.925) and src["after"] < src["before"] and src["moved"] == 10
@@ -487,19 +551,19 @@ def test_extra_revenue_comes_from_tap_proofs_only():
     assert e.engine.stats()["extra_revenue"] == pytest.approx(e.taps.extra_revenue, abs=0.01)
 
 
-def test_fizzo_sponsor_funds_visits_to_its_own_wall():
+def test_cocacola_sponsor_funds_visits_to_its_own_wall():
     e = calm()
     e.world.set_base("bar_nord", 0.9 * 500)
     e.world.set_base("food_court", 0.9 * 1200)  # leave only the wall as a go destination
     q = draft(e)
-    assert q.dest_zone == "sponsor_wall" and q.sponsor_id == "fizzo" and q.fee_per_visitor == 4.0
-    assert q.reward_tiers[0].funded_by == "sponsor:fizzo"
+    assert q.dest_zone == "sponsor_wall" and q.sponsor_id == "cocacola" and q.fee_per_visitor == 4.0
+    assert q.reward_tiers[0].funded_by == "sponsor:cocacola"
 
 
 # --------------------------------------------------- offers_for, learning
 def test_offers_for_uses_taste_variant_and_live_reward():
     e = calm()
-    e.world.sponsors["lumo"]["budget"] = 0
+    no_bar_sponsors(e)
     q = active_go(e)
     fan = next(e.world.fans[f] for f in q.offer_order if any(t in q.variants for t in e.world.fans[f].tastes))
     offers = e.engine.offers_for(fan.id)
@@ -547,7 +611,7 @@ def test_organizer_edit_ignores_empty_strings_and_reports_unedited():
 
 def test_learning_accept_and_ignore_update_reward_pref():
     e = calm()
-    q = active_go(e)  # lumo-funded: reward kind "perk"
+    q = active_go(e)  # heineken-funded: reward kind "perk"
     a, b = offered(e, q, 2)
     fa, fb = e.world.fans[a], e.world.fans[b]
     assert e.engine.accept(a, q.id)["ok"]
@@ -645,3 +709,70 @@ def test_resending_the_current_wording_keeps_variants_but_new_wording_replaces_t
     assert e2.engine.revise_draft(q2.id, LATE)["ok"]
     assert e2.engine.approve(q2.id, {"title": "Organizer's own words"})["ok"]
     assert q2.title == "Organizer's own words" and q2.variants == {}
+
+
+# ------------------------------------------------------------------ the model's pick (go quests)
+PICK = {"option_id": "food_court:cocacola", "title": "Food Court, on Coca-Cola",
+        "body": "Four minutes away and a third full. Tap your wristband at the Food Court.",
+        "reason": "Food Court has the most room and Coca-Cola's fee beats the festival paying.", "slots": 99999, "tier_index": 7}
+
+
+def test_model_pick_switches_option_while_draft():
+    e = menu_env()
+    q = drafted_go_quest(e)
+    res = e.engine.revise_draft(q.id, dict(PICK))
+    assert res["ok"] and q.dest_zone == "food_court" and q.sponsor_id == "cocacola" and q.fee_per_visitor == 4.0
+    assert [t.label for t in q.reward_tiers] == ["A free Coca-Cola"] and q.tier_index == 0
+    assert q.option_id == "food_court:cocacola" and q.drafted_by == "llm" and q.reason == PICK["reason"]
+    opt = next(o for o in e.engine._go_menu("main_front", exclude=q) if o["option_id"] == "food_court:cocacola")
+    assert 1 <= q.slots <= opt["slot_ceiling"]
+
+
+def test_model_pick_off_menu_is_refused():
+    e = menu_env()
+    q = drafted_go_quest(e)
+    before = (q.dest_zone, q.sponsor_id, q.title, q.reason)
+    for bad in ("main_back:heineken", "nowhere:x", 42, None):
+        assert e.engine.revise_draft(q.id, {**PICK, "option_id": bad})["reason"] == "off_menu"
+    assert (q.dest_zone, q.sponsor_id, q.title, q.reason) == before
+    assert e.engine.revise_draft(q.id, {**PICK, "option_id": " food_court:cocacola "})["ok"]
+
+
+def test_model_pick_respects_sponsor_budget():  # Coca-Cola can afford exactly 6 visitors (unit 6.5 lei)
+    e = menu_env()
+    e.world.sponsors["cocacola"]["budget"] = 6 * 6.5
+    q = drafted_go_quest(e)
+    assert e.engine.revise_draft(q.id, dict(PICK))["ok"] and q.slots <= 6
+    e2 = menu_env()  # the sponsor's budget shrank below the minimum before the reply arrived
+    e2.world.sponsors["cocacola"]["budget"] = 4 * 6.5
+    q2 = drafted_go_quest(e2)
+    assert e2.engine.revise_draft(q2.id, dict(PICK))["reason"] == "off_menu" and q2.dest_zone == "bar_nord"
+
+
+def test_model_pick_refused_when_place_filled():
+    e = menu_env()
+    q = drafted_go_quest(e)
+    e.world.set_base("food_court", 1100)  # 92%, above dest_limit
+    assert e.engine.revise_draft(q.id, dict(PICK))["reason"] == "off_menu" and q.dest_zone == "bar_nord"
+
+
+def test_model_pick_without_reason_gets_rules_reason():
+    e = menu_env()
+    q = drafted_go_quest(e)
+    e.engine.revise_draft(q.id, {**PICK, "reason": ""})
+    assert q.reason == "Food Court: 4 min, 30% full. Coca-Cola pays."
+
+
+def test_model_pick_after_approval_changes_nothing():
+    e = menu_env()
+    q = drafted_go_quest(e)
+    e.engine.approve(q.id)
+    assert e.engine.revise_draft(q.id, dict(PICK))["reason"] == "not_draft" and q.dest_zone == "bar_nord"
+
+
+def test_approve_with_edits_after_model_pick():
+    e = menu_env()
+    q = drafted_go_quest(e)
+    e.engine.revise_draft(q.id, dict(PICK))
+    e.engine.approve(q.id, edits={"title": "Typed by the organizer"})
+    assert q.status == "active" and q.dest_zone == "food_court" and q.title == "Typed by the organizer"

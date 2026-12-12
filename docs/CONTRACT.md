@@ -191,6 +191,27 @@ class TapFeed:
     def record(self, terminal_id, amount, fan_id=None) -> dict   # a tap caused by a quest completion
 ```
 
+## Sensor replay (`sim/replay.py`, opt-in, all simulated)
+
+`--sensors app/config/sensors.json` (or env `SENSORS_CONFIG`) makes the real backend replay a crowd-simulator run folder
+(`payments.csv`, `gps.csv`, `truth_zones.csv`, `zones_m.json`, `scenario_resolved.json`) as a payment feed and an app-GPS feed.
+Without the flag nothing changes. If the run folder is missing it is generated once with `node sim/tools/headless.mjs`;
+if that is not possible the app starts normally and `gps` is `{available: false, reason}`. The startup log prints one
+`sensors:` line saying whether the replay is on.
+
+- **Time base.** Run time `t_run = (clock.now() - t0) mod duration_s`, in simulated seconds (at `--speed 10` an 11 minute run
+  loops every 66 real seconds). When `t_run` wraps, or `world.epoch` changes (scenario Reset), both estimators are reset and the
+  replay starts again from the start of the run (on a Reset, `t0` is the tick that sees the new epoch).
+- **Payments.** Each tick delivers every payment with `t <= t_run` not yet delivered. `ReplayTapFeed(TapFeed)` serves the mapped bar
+  zones (`zone_map` + `terminal_map`): `tick()` yields `tap` events (`source: "replay"`, mapped app terminal) and one `bar_idle`
+  event when the idle flag turns on; `rate(zone)` is payments per simulated minute, `is_idle(zone)` the "gap" rule
+  (no payment for `idle_gap_s`). Other zones keep the Poisson taps. `record()` and `extra_revenue` work as before.
+- **GPS.** `GpsZoneEstimator` over the run's zone polygons; `site_total` is the run's `visitors` at `floor(t_run)`. `people` in
+  `gps.areas` is multiplied by `people_scale` (the simulated site is smaller than the festival map). It never calls
+  `world.set_base` and never changes camera-driven zones.
+- **UI.** The organizer shows an "App GPS (simulated replay)" panel when `gps.available`, "GPS ≈ N" on the zone map label, and
+  marks replay bars "· sim replay" after the rate (tooltip: wristband payments from a simulated replay, not live data). `FakeBackend` sends `gps: {available: false}`.
+
 ## Sensing (`sensing/counter.py`)
 
 ```python
@@ -246,10 +267,15 @@ map             {width, height}
 zones[]         {id, name, kind, capacity, occupancy, fill, crowded, shape: [[x,y]...],
                  source: "camera" | "simulated", simulated: bool,
                  camera_key: str|null, idle: bool, tap_rate: float|null (taps per sim minute),
-                 terminals: int}
+                 terminals: int,
+                 gps_estimate: int|null}                      # simulated app-GPS people (see gps), null if the zone is not mapped
 camera          {available: bool, fps: float|null, total: int|null,
                  areas: [{key, zone_id, name, count}]}        # counts are real (camera)
-taps[]          {zone_id, name, rate, idle, history: [float, ...<=40], simulated: true}
+taps[]          {zone_id, name, rate, idle, history: [float, ...<=40], simulated: true,
+                 source: "simulated" | "replay"}              # "replay": rate and idle come from replayed payments (payments per sim minute)
+gps             {available: false, simulated: true, reason?}  # no replay (default), or the replay could not load
+                | {available: true, simulated: true, run, t_run, duration_s, active_phones, people_scale, note,
+                   areas: [{zone_id, name, sim_zone, people, phones}]}   # second estimate only; never drives zone headcounts
 quests          {drafts: [Q], active: [Q], closed: [Q]}       # closed: newest first, max 12
 movers[]        {quest_id, from, to, progress: 0..1}          # <= 150, simulated: true as a whole
 stats           {people_moved:{value,simulated}, extra_revenue:{value,simulated}, reward_cost:{...},
@@ -269,10 +295,13 @@ id, status ("draft"|"active"|"closed"|"rejected"), title, body, kind ("go"|"film
 source {id,name}, dest {id,name}, walk_min,
 tiers[] {label, kind, cost, funded_by_name}, tier_index,
 slots, accepted, completed, seconds_left (null for drafts), funded_by (display string), sponsor (name|null),
-fee_per_visitor, drafted_by ("template"|"llm"), closed_reason (str|null), source_fill_at_approval (float|null),
+fee_per_visitor, drafted_by ("template"|"llm"), reason (str, may be ""; one line, at most 120 chars, shown as "Why:" on draft cards),
+option_id (str|null, "zone_id:sponsor_id_or_venue" of the chosen menu option; go quests), closed_reason (str|null), source_fill_at_approval (float|null),
 approved_ago_s (real seconds since approval, null for drafts),
 simulated: bool   # true when accepted/completed numbers include simulated fans
 ```
+
+Card tag on the organizer screen: `drafted_by == "llm"` and `kind == "go"` shows "AI pick"; `drafted_by == "llm"` otherwise "AI draft"; `"template"` shows "Template".
 
 ### Fan: `{"type": "fan", ...}` (sent on connect and every second to `/ws/fan/{sid}`; `GET /api/fan/{sid}/state` returns it)
 

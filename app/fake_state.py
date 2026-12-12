@@ -11,6 +11,16 @@ from app.ui_state import clock_label, load_config, parse_edits
 
 CAMERA_NOTE = "fake"
 
+# Canned sponsors for the fake screens only (same values as app/config/festival.json after the quest-choice change).
+FAKE_SPONSORS = [
+    {"id": "heineken", "name": "Heineken", "zone_id": None, "funds_kinds": ["bar"], "fee_per_visitor": 3.0,
+     "reward": {"kind": "perk", "label": "A Heineken at the bar, ID checked", "cost": 12.0}},
+    {"id": "cocacola", "name": "Coca-Cola", "zone_id": "sponsor_wall", "funds_kinds": ["food"], "fee_per_visitor": 4.0,
+     "reward": {"kind": "merch", "label": "A free Coca-Cola", "cost": 2.5}},
+    {"id": "lumo", "name": "Lumo Mobile", "zone_id": None, "funds_kinds": ["bar", "food"], "fee_per_visitor": 2.0,
+     "reward": {"kind": "perk", "label": "A free soft drink, courtesy of Lumo", "cost": 6.0}},
+]
+
 
 class FakeBackend:
     mode = "fake"
@@ -78,14 +88,21 @@ class FakeBackend:
         return {"ok": True}
 
     # ------------------------------------------------------------------ drafting
+    def _sponsor_for(self, dest: str) -> dict | None:
+        z = self.zones[dest]
+        return next((sp for sp in FAKE_SPONSORS if sp["zone_id"] == dest or z["kind"] in sp["funds_kinds"]), None)
+
     def _tiers_for(self, dest: str) -> list[dict]:
         z = self.zones[dest]
-        sp = next((s for s in self.config["sponsors"] if s["zone_id"] == dest), None)
+        sp = self._sponsor_for(dest)
         if sp:
             r = sp["reward"]
-            return [{"label": r["label"], "kind": r["kind"], "cost": r["cost"], "funded_by": f"sponsor:{sp['id']}",
-                     "funded_by_name": sp["name"]}] * 1 + [{"label": "Two cans of Fizzo", "kind": "merch", "cost": 5.0,
-                                                            "funded_by": f"sponsor:{sp['id']}", "funded_by_name": sp["name"]}]
+            tiers = [{"label": r["label"], "kind": r["kind"], "cost": r["cost"], "funded_by": f"sponsor:{sp['id']}",
+                      "funded_by_name": sp["name"]}]
+            if sp["id"] == "cocacola":
+                tiers.append({"label": "Two cans of Coca-Cola", "kind": "merch", "cost": 5.0, "funded_by": "sponsor:cocacola",
+                              "funded_by_name": sp["name"]})
+            return tiers
         rs = self.config["venue_rewards"].get(z["kind"], self.config["venue_rewards"]["bar"])
         return [dict(r, funded_by=f"venue:{dest}", funded_by_name=z["name"]) for r in rs]
 
@@ -104,15 +121,20 @@ class FakeBackend:
         free = d["capacity"] * self.th["dest_available"] - d["occ"]
         slots = int(max(10, min(self.th["max_slots"], free * self.th["slot_share_of_free_capacity"])))
         tiers = self._tiers_for(dest)
-        sp = next((s for s in self.config["sponsors"] if s["zone_id"] == dest), None)
+        sp = self._sponsor_for(dest)
         walk = self._walk(src, dest)
+        pct = round(self._fill(dest) * 100)
+        funder = sp["name"] if sp else "The festival"
+        reason = (f"Closest place with room: {walk} min, {pct}% full. {funder} pays." if (self.qn + 1) % 2 else
+                  f"{d['name']} has room ({pct}% full, {walk} min) and {funder} covers the reward.")[:120]
         base = f"{d['name']} is {walk} min away and nearly empty."
         title = {"bar": f"A quieter round at {d['name']}", "food": f"Skip the line, eat at {d['name']}"}.get(d["kind"], f"Try {d['name']}")
         body = f"{base} Walk over and tap your wristband to claim: {tiers[0]['label']}."
         variants = {t: {"title": title[:40], "body": f"{t.capitalize()} fan? {body}"[:140]} for t in self.config["tastes"]}
         self._new_quest(kind="go", proof="tap", source=src, dest=dest, title=title[:40], body=body[:140],
                         tiers=tiers, slots=slots, sponsor=sp["name"] if sp else None, fee=sp["fee_per_visitor"] if sp else 0.0,
-                        variants=variants, why=why, window=self.th["offer_window_s"])
+                        variants=variants, why=why, window=self.th["offer_window_s"],
+                        reason=reason, option_id=f"{dest}:{sp['id'] if sp else 'venue'}")
         self._drafted_once.add(src)
 
     def _draft_film(self, film_type: str, src: str, dest: str):
@@ -124,7 +146,7 @@ class FakeBackend:
         tiers = [{"label": "Your clip on the main screen", "kind": "status", "cost": 0.0, "funded_by": "organizer", "funded_by_name": "Organizer"},
                  {"label": "Front rail, and meet the artist after", "kind": "access", "cost": 0.0, "funded_by": "organizer", "funded_by_name": "Organizer"}]
         self._new_quest(kind="film", film_type=film_type, proof="clip", source=src, dest=dest, title=copy[0], body=copy[1],
-                        tiers=tiers, slots=40, variants={}, why="film", window=self.th["offer_window_s"])
+                        tiers=tiers, slots=40, variants={}, why="film", reason=f"Set ending at {d['name']}: a clip now fills the screen.", option_id=None, window=self.th["offer_window_s"])
 
     def _auto_draft(self):
         open_src = {q["source"] for q in self.quests.values() if q["status"] in ("draft", "active") and q["kind"] == "go"}
@@ -280,6 +302,7 @@ class FakeBackend:
             "tier_index": q["tier_index"], "slots": q["slots"], "accepted": len(q["accepted"]), "completed": len(q["completed"]),
             "seconds_left": left, "funded_by": q["sponsor"] or q["tiers"][q["tier_index"]]["funded_by_name"],
             "sponsor": q["sponsor"], "fee_per_visitor": q["fee"], "drafted_by": q["drafted_by"],
+            "reason": q.get("reason", ""), "option_id": q.get("option_id"),
             "closed_reason": q["closed_reason"], "source_fill_at_approval": q["src_fill"],
             "approved_ago_s": None if q["approved_at"] is None else self._real(self.t - q["approved_at"]),
             "simulated": any(f.startswith("s") for f in q["accepted"]),
@@ -301,7 +324,7 @@ class FakeBackend:
                 "terminals": len(z["terminals"]),
             })
         taps = [{"zone_id": zid, "name": self.zones[zid]["name"], "rate": round(self.tap_now.get(zid, 0), 2),
-                 "idle": self._is_idle(zid), "history": h, "simulated": True} for zid, h in self.tap_hist.items()]
+                 "idle": self._is_idle(zid), "history": h, "simulated": True, "source": "simulated"} for zid, h in self.tap_hist.items()]
         qs = [self._quest_out(q) for q in self.quests.values()]
         movers = []
         for q in self.quests.values():
@@ -326,7 +349,7 @@ class FakeBackend:
             "type": "snapshot", "mode": "fake", "festival": cfg["festival"], "t": self.t, "clock": clock_label(self.t),
             "speed": self.speed, "map": cfg["map"], "zones": zones,
             "camera": {"available": False, "fps": None, "total": None, "areas": []},
-            "taps": taps,
+            "taps": taps, "gps": {"available": False},
             "quests": {"drafts": [q for q in qs if q["status"] == "draft"], "active": [q for q in qs if q["status"] == "active"],
                        "closed": [q for q in qs if q["status"] in ("closed", "rejected")][::-1][:12]},
             "movers": movers,

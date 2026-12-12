@@ -67,6 +67,14 @@ h2 { font-family: var(--disp); font-weight: 600; font-size: 1.05rem; letter-spac
 .areas li .n small { font-size: 0.78rem; color: var(--dim); margin-left: 0.25rem; font-weight: 500; }
 .areas .empty { color: var(--dim); font-size: 0.85rem; }
 
+/* app GPS (simulated replay) */
+.gps { flex: none; }
+.gps[hidden] { display: none; }
+.gps h2 { font-size: 1rem; }
+.gps-run { color: var(--dim); font-size: 0.8rem; }
+.gps .areas { margin-top: 0.35rem; }
+.gps .areas li .n { font-size: 1.25rem; }
+
 /* taps */
 .taps { flex: 1; overflow: auto; }
 .taps, .sets, .queue { scrollbar-width: thin; scrollbar-color: #2b4056 transparent; }
@@ -77,6 +85,7 @@ h2 { font-family: var(--disp); font-weight: 600; font-size: 1.05rem; letter-spac
 #tapfeed .rt { color: var(--dim); font-size: 0.82rem; width: 100%; }
 #tapfeed .rt b { color: var(--text); font: 600 1.05rem var(--disp); }
 #tapfeed svg { width: 100%; height: 2.4rem; display: block; }
+#tapfeed .src { display: inline; color: #8fb0c8; font-size: 0.72rem; white-space: nowrap; }   /* one line: rows have a fixed height */
 #tapfeed .idle { background: #ffd27a; color: #2a1d00; font: 700 0.72rem var(--disp); padding: 0.15em 0.5em; border-radius: 0.3em; }
 #tapfeed li.isidle polyline { stroke: #ffd27a; }
 #tapfeed polyline { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
@@ -190,6 +199,8 @@ h2 { font-family: var(--disp); font-weight: 600; font-size: 1.05rem; letter-spac
 .pnums .big { font: 600 1.5rem/1 var(--disp); color: var(--text); font-variant-numeric: tabular-nums; }
 .timeleft { font: 600 1.1rem var(--disp); font-variant-numeric: tabular-nums; color: var(--text); }
 .raisedbar { background: #ffd27a; color: #2a1d00; font: 700 0.9rem var(--disp); padding: 0.35rem 0.6rem; border-radius: 0.35rem; margin-bottom: 0.5rem; }
+.card.draft .why { color: var(--dim); font-size: 0.84rem; line-height: 1.3; margin: 0.15rem 0 0.35rem; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.card.draft .why b { color: var(--text); font-weight: 600; }
 .card.closed { padding: 0.5rem 0.8rem; opacity: 0.85; display: grid; grid-template-columns: 1fr auto; gap: 0.1rem 0.6rem; align-items: center; }
 .card.closed .ctitle { font-size: 1rem; }
 .card.closed .why { color: var(--dim); font-size: 0.82rem; grid-column: 1; }

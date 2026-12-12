@@ -12,6 +12,7 @@ from typing import Protocol
 
 TITLE_MAX = 40
 BODY_MAX = 140
+REASON_MAX = 120
 
 TASTE_LABEL = {"trap": "Trap fans", "pop": "Pop fans", "house": "House heads", "rock": "Rock fans", "manele": "Manele fans"}
 SHORT = {
@@ -45,7 +46,7 @@ class TemplateDrafter:
         trig = options["trigger"]
         ft = trig.get("film_type")
         dests = options["destinations"]
-        dest = min(dests, key=lambda d: (d["walk_min"], d["fill"], d["zone_id"]))
+        dest = min(dests, key=lambda d: (d["walk_min"], d["fill"], d["zone_id"]))  # ties keep list order: sponsors, then venue
         slots = min(dest["slot_ceiling"], max(1, int(options.get("default_slots") or dest["slot_ceiling"])))
         walk = int(round(dest["walk_min"]))
         pct = int(round(dest["fill"] * 100))
@@ -66,6 +67,10 @@ class TemplateDrafter:
         else:
             title = f"Skip the crush: {dest['name']}"
             body = f"{src} is packed. {dest['name']} is {walk} min away and {pct}% full. Tap your wristband there to claim your reward."
+        if ft is None:
+            reason = f"Closest place with room: {walk} min, {pct}% full. {dest.get('sponsor_name') or 'The festival'} pays."
+        else:
+            reason = f"{dest['name']} has room, {walk} min away."
         variants = {}
         for taste in list(options.get("taste_groups", {}))[:3]:
             label = TASTE_LABEL.get(taste, taste.title())
@@ -74,7 +79,7 @@ class TemplateDrafter:
                 "body": fit(f"{label}: {body}", BODY_MAX),
             }
         return {
-            "dest_zone": dest["zone_id"], "slots": slots, "tier_index": 0,
+            "dest_zone": dest["zone_id"], "option_id": dest.get("option_id"), "reason": fit(reason, REASON_MAX), "slots": slots, "tier_index": 0,
             "title": fit(title, TITLE_MAX), "body": fit(body, BODY_MAX),
             "variants": variants, "drafted_by": "template",
         }
@@ -99,6 +104,22 @@ Return JSON with exactly these keys:
 - "tier_index": an integer from 0 to {max_tier}: which reward to start with (0 is the cheapest). The system raises it later if too few accept, so start low unless the zone is close to full.
 """
 
+GO_PROMPT = """A festival zone is crowded and the system is inviting fans to a quieter place for a reward.
+You choose which place, and who pays for the reward, from the options in the situation. Then write the quest copy.
+Everything below is fictitious demo data.
+
+Situation:
+{situation}
+
+Return JSON with exactly these keys:
+- "option_id": exactly one of the option_id values listed in the situation. Choose the option that suits this situation best: enough spots for the people_to_move (spots_affordable), room at the place, a short walk, a reward that fits these fans, and the money. Money, seen from the festival: when a sponsor pays, the sponsor covers the reward and also pays the festival a fee for every visitor (festival_earns_per_visitor_lei), so it costs the festival nothing; when "the festival" pays, the reward comes out of the festival's own budget (festival_pays_per_visitor_lei, and it can rise if too few accept) and earns nothing.
+- "reason": one sentence, at most {reason_max} characters, saying why you chose it. Use only facts from the situation. You may name the sponsor that pays.
+- "title": at most {title_max} characters. Concrete and inviting, no emoji, no exclamation marks in a row.
+- "body": at most {body_max} characters. Say where to go, how far it is, and what to do there to claim the reward. Do not invent facts that are not in the situation.
+- "variants": an object with one entry for each of these music tastes: {tastes}. Each entry is {{"title": ..., "body": ...}} with the same limits, written so that a fan of that music feels it was meant for them. Do not name artists or brands other than the sponsors listed in the situation.
+- "slots": an integer from 1 to the chosen option's spots_affordable: how many fans to invite. Fewer slots feel scarcer; the template suggests {default_slots}.
+- "tier_index": an integer from 0 to the number of that option's rewards minus 1: which reward to start with (0 is the cheapest). The system raises it later if too few accept, so start low unless the place is close to full.
+"""
 
 def _clean_env() -> dict:
     """The environment for the `claude` child process: the basics Windows needs, and nothing from this
@@ -148,6 +169,8 @@ TASK = {
 def build_prompt(options: dict) -> str:
     chosen = options.get("chosen") or (options.get("destinations") or [{}])[0]
     trig = options.get("trigger", {})
+    if trig.get("kind") == "go" and any("option_id" in d for d in options.get("destinations") or []):
+        return _go_prompt(options)
     tiers = [t["label"] for t in chosen.get("tiers", [])]
     situation = {
         "crowded_place": options.get("source_name"),
@@ -167,6 +190,34 @@ def build_prompt(options: dict) -> str:
         tastes=json.dumps(tastes), slot_ceiling=int(chosen.get("slot_ceiling", 1)),
         default_slots=int(options.get("slots") or options.get("default_slots") or 1),
         max_tier=max(0, len(tiers) - 1),
+    )
+
+
+def _go_prompt(options: dict) -> str:
+    menu = [{
+        "option_id": d["option_id"], "place": d["name"], "kind": d["kind"],
+        "percent_full": int(round(float(d["fill"]) * 100)), "walk_minutes": d["walk_min"],
+        "rewards_cheapest_first": [{"label": t["label"], "cost_lei": t["cost"]} for t in d["tiers"]],
+        "reward_paid_by": d.get("sponsor_name") or "the festival",
+        # money from the festival's side: a sponsor pays the reward AND a fee to the festival per visitor;
+        # "the festival" pays the reward from its own budget and earns nothing
+        "festival_earns_per_visitor_lei": d.get("fee_per_visitor", 0.0) if d.get("sponsor_id") else 0.0,
+        "festival_pays_per_visitor_lei": 0.0 if d.get("sponsor_id") else (d["tiers"][0]["cost"] if d["tiers"] else 0.0),
+        "spots_affordable": d["slot_ceiling"],
+    } for d in options["destinations"]]
+    situation = {
+        "crowded_place": options.get("source_name"),
+        "crowded_place_percent_full": int(round(float(options.get("trigger", {}).get("source_fill", 0)) * 100)),
+        "people_to_move": int(options.get("default_slots") or 0),   # how far the crowded place is over its "cleared" line
+        "what_the_fan_does": TASK[None],
+        "artist_on_stage": options.get("artist"),
+        "fans_by_taste_in_crowded_place": options.get("taste_groups", {}),
+        "options": menu,
+    }
+    return GO_PROMPT.format(
+        situation=json.dumps(situation, ensure_ascii=False, indent=1), title_max=TITLE_MAX, body_max=BODY_MAX,
+        reason_max=REASON_MAX - 20, tastes=json.dumps(list(options.get("taste_groups", {}))[:3]),
+        default_slots=int(options.get("slots") or options.get("default_slots") or 1),
     )
 
 
@@ -236,6 +287,9 @@ class ClaudeCliDrafter:
         out = extract_json(self.runner(build_prompt(options)))
         if not out.get("title") or not out.get("body"):
             raise ValueError("reply is missing title or body")
+        if (options.get("trigger") or {}).get("kind") == "go" and not isinstance(out.get("option_id"), str):
+            # the copy was written for a place the model had in mind: without its pick, keep the template whole
+            raise ValueError("go reply is missing option_id")
         out["drafted_by"] = "llm"
         return out
 

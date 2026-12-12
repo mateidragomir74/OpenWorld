@@ -83,6 +83,8 @@ class Quest:
     next_escalation_at: float | None = None
     escalations: int = 0
     approved_by: str | None = None  # "organizer" | "autopilot"
+    reason: str = ""  # one line on why this place and this payer (rules or model)
+    option_id: str | None = None  # "<zone_id>:<sponsor_id or venue>"
 
     @property
     def reward(self) -> Reward:
@@ -128,5 +130,7 @@ def quest_public(q: Quest) -> dict:
         "audience": q.audience,
         "set_id": q.set_id,
         "drafted_by": q.drafted_by,
+        "reason": q.reason,
+        "option_id": q.option_id,
         "simulated": True,
     }

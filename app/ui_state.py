@@ -59,7 +59,8 @@ class RealBackend:
 
     mode = "real"
 
-    def __init__(self, world, clock, engine, taps, crowd, scenario, speed: float):
+    def __init__(self, world, clock, engine, taps, crowd, scenario, speed: float, replay=None):
+        self.replay = replay                          # SensorReplay (simulated payments + app GPS) or None
         self.world, self.clock, self.engine = world, clock, engine
         self.taps, self.crowd, self.scenario = taps, crowd, scenario
         self.config = world.config
@@ -75,6 +76,8 @@ class RealBackend:
     # ---- ticking -------------------------------------------------------
     def tick(self) -> None:
         self.scenario.tick()
+        if self.replay is not None:
+            self.replay.tick()
         self.taps.tick()
         self.engine.tick()
         self.crowd.tick()
@@ -154,7 +157,8 @@ class RealBackend:
             "slots": q.slots, "accepted": len(q.accepted), "completed": len(q.completed),
             "seconds_left": left, "funded_by": sponsor or cur["funded_by_name"],
             "sponsor": sponsor, "fee_per_visitor": fee,
-            "drafted_by": q.drafted_by, "closed_reason": q.closed_reason,
+            "drafted_by": q.drafted_by, "reason": getattr(q, "reason", "") or "", "option_id": getattr(q, "option_id", None),
+            "closed_reason": q.closed_reason,
             "source_fill_at_approval": q.source_fill_at_approval,
             "approved_ago_s": None if q.approved_at is None else self._real_s(now - q.approved_at),
             "simulated": any(w.fans[f].kind == "sim" for f in q.accepted if f in w.fans),
@@ -177,13 +181,15 @@ class RealBackend:
                 "idle": bool(z.terminals) and bool(self.taps.is_idle(z.id)),
                 "tap_rate": round(float(self.taps.rate(z.id)), 2) if z.terminals else None,
                 "terminals": len(z.terminals),
+                "gps_estimate": self.replay.gps_people(z.id) if self.replay is not None else None,
             })
         areas = [{"key": z.camera_key, "zone_id": z.id, "name": z.name, "count": self.camera_counts[z.id]}
                  for z in w.zones.values() if z.id in w.camera_driven and z.id in self.camera_counts]
         camera = {"available": bool(self.camera_info.get("available")) and bool(areas),
                   "fps": self.camera_info.get("fps"), "total": self.camera_info.get("total"), "areas": areas}
         taps = [{"zone_id": z.id, "name": z.name, "rate": round(float(self.taps.rate(z.id)), 2),
-                 "idle": bool(self.taps.is_idle(z.id)), "history": self.tap_hist.get(z.id, []), "simulated": True}
+                 "idle": bool(self.taps.is_idle(z.id)), "history": self.tap_hist.get(z.id, []), "simulated": True,
+                 "source": "replay" if self.replay is not None and z.id in self.replay.mapped_zones else "simulated"}
                 for z in w.zones.values() if z.terminals]
         qs = [self._quest(q) for q in w.quests.values()]
         closed = [q for q in qs if q["status"] in ("closed", "rejected")][::-1][:12]
@@ -192,7 +198,10 @@ class RealBackend:
         return {
             "type": "snapshot", "mode": "real", "festival": cfg["festival"], "t": now,
             "clock": clock_label(now), "speed": self.speed, "map": cfg["map"],
-            "zones": zones, "camera": camera, "taps": taps, "quests": quests,
+            "zones": zones, "camera": camera, "taps": taps,
+            "gps": (self.replay.gps_state() if self.replay is not None
+                    else {"available": False, "simulated": True, "reason": "sensor replay not enabled (--sensors)"}),
+            "quests": quests,
             "movers": self._movers(), "stats": self._stats(), "autopilot": self._autopilot(),
             "timetable": self._timetable(now),
         }

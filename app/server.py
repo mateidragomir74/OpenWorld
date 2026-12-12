@@ -1,6 +1,6 @@
 """FastAPI server: pages, REST, WebSockets, camera stream, uploads.
 
-Run:  .venv/Scripts/python.exe -m app.server --port 8765 [--fake] [--no-camera] [--speed N] [--host H]
+Run:  .venv/Scripts/python.exe -m app.server --port 8765 [--fake] [--no-camera] [--speed N] [--host H] [--sensors app/config/sensors.json]
 """
 from __future__ import annotations
 
@@ -137,8 +137,8 @@ class Camera:
                 src = str(sp)
             from app.sensing.counter import ZoneCounter
             areas = cfg.get("areas") or cfg.get("polygons") or {}
-            self.scale = {k: float(v) for k, v in (cfg.get("scale") or {}).items()}
-            kw = {k: cfg[k] for k in ("imgsz", "device", "model", "sliced", "max_side") if k in cfg}
+            self.scale = {k: float(v) for k, v in (cfg.get("scale") or {}).items()}   # optional; head blobs already give people
+            kw = {k: cfg[k] for k in ("overlay", "method", "headblob", "smooth_window", "loop_start_s") if k in cfg}
             self.counter = ZoneCounter(src, areas, **kw)
             self.counter.start()
             self.reason = "ok"
@@ -163,7 +163,7 @@ class Camera:
 
 
 # --------------------------------------------------------------------------------------
-def build_real_backend(speed: float | None):
+def build_real_backend(speed: float | None, sensors: str | os.PathLike | None = None):
     import random
     from app.core.clock import RealClock
     from app.core.world import World
@@ -177,7 +177,14 @@ def build_real_backend(speed: float | None):
     rng = random.Random()
     world = World.from_config(CONFIG_PATH, rng)
     clock = RealClock(speed)
-    taps = TapFeed(world, clock, rng)
+    replay = None
+    if sensors:     # opt-in: replay a simulator run as the payment feed and the app-GPS feed (all simulated)
+        from app.sim.replay import ReplayTapFeed, SensorReplay, load_sensor_config
+        scfg, serr = load_sensor_config(sensors)
+        replay = SensorReplay(scfg, world, clock, config_error=serr)
+        taps = ReplayTapFeed(world, clock, rng, replay)
+    else:
+        taps = TapFeed(world, clock, rng)
     drafter = None
     try:
         from app.quests import drafting
@@ -192,19 +199,20 @@ def build_real_backend(speed: float | None):
     engine.nightly_budget = float(cfg["organizer"]["nightly_budget"])
     crowd = CrowdSim(world, engine, clock, rng)
     scenario = Scenario(world, clock, rng)
-    return RealBackend(world, clock, engine, taps, crowd, scenario, speed)
+    return RealBackend(world, clock, engine, taps, crowd, scenario, speed, replay=replay)
 
 
 # --------------------------------------------------------------------------------------
 def create_app(backend=None, *, fake: bool = False, speed: float | None = None, use_camera: bool = True,
                start_loop: bool = True, tokens: tuple[str, str] | None = None, upload_dir: Path | None = None,
-               max_upload: int = MAX_UPLOAD, tracks_dir: Path | None = None, phone_test_dir: Path | None = None) -> FastAPI:
+               max_upload: int = MAX_UPLOAD, tracks_dir: Path | None = None, phone_test_dir: Path | None = None,
+               sensors: str | os.PathLike | None = None) -> FastAPI:
     if backend is None:
         if fake:
             from app.fake_state import FakeBackend
             backend = FakeBackend(speed)
         else:
-            backend = build_real_backend(speed)
+            backend = build_real_backend(speed, sensors or os.environ.get("SENSORS_CONFIG") or None)
     join_token, org_token = tokens or (os.environ.get("JOIN_TOKEN") or secrets.token_urlsafe(9), os.environ.get("ORG_TOKEN") or secrets.token_urlsafe(18))
     uploads = Path(upload_dir or DATA / "uploads")
     uploads.mkdir(parents=True, exist_ok=True)
@@ -556,6 +564,28 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
         if not f.is_file():
             return err(404, "not_found")
         return FileResponse(f)
+
+    # The 3D crowd (sim/), linked to this app's quests (sim/src/applink.js). Organizer only, and only the page, its
+    # modules and three.js: never the rest of sim/ (bench data, tools).
+    SIM = Path(__file__).resolve().parents[1] / "sim"
+
+    @app.get("/sim")
+    async def sim_root(request: Request):
+        return RedirectResponse("/sim/", status_code=307)
+
+    @app.get("/sim/{path:path}")
+    async def sim_files(path: str, request: Request):
+        import re
+        if not org_ok(request):
+            return deny_org()
+        path = path or "index.html"
+        if not re.fullmatch(r"index\.html|src/[a-z_]+\.js|vendor/(?:[a-z]+/)*[A-Za-z0-9_.-]+\.js", path) or ".." in path:
+            return err(404, "not_found")
+        f = (SIM / path).resolve()
+        if SIM.resolve() not in f.parents or not f.is_file():
+            return err(404, "not_found")
+        return FileResponse(f, media_type="text/html" if path.endswith(".html") else "text/javascript",
+                            headers={"Cache-Control": "no-store"})
 
     @app.get("/qr.png")
     async def qr(request: Request):
@@ -1006,6 +1036,7 @@ def main() -> None:
     ap.add_argument("--speed", type=float, default=None, help="simulation seconds per real second")
     ap.add_argument("--llm", action="store_true", help="rewrite quest drafts with the local claude command (same as QUEST_LLM=1)")
     ap.add_argument("--phone-test", action="store_true", help="log what real phones measure to data/phone_test/events.jsonl (same as PHONE_TEST=1)")
+    ap.add_argument("--sensors", default=None, help="replay a simulator run as the payment and app-GPS feed: path to a sensors.json (same as SENSORS_CONFIG)")
     ap.add_argument("--public-url", default=None, help="public base address for the join QR code (same as PUBLIC_URL)")
     a = ap.parse_args()
     if a.llm:
@@ -1013,12 +1044,15 @@ def main() -> None:
     if a.public_url:
         os.environ["PUBLIC_URL"] = a.public_url
     phone_test = a.phone_test or os.environ.get("PHONE_TEST") == "1"
-    app = create_app(fake=a.fake, speed=a.speed, use_camera=not a.no_camera, phone_test_dir=DATA / "phone_test" if phone_test else None)
+    app = create_app(fake=a.fake, speed=a.speed, use_camera=not a.no_camera, phone_test_dir=DATA / "phone_test" if phone_test else None, sensors=a.sensors)
     host = lan_ip() if a.host in ("0.0.0.0", "::") else "127.0.0.1"
     pub = os.environ.get("PUBLIC_URL", f"http://{host}:{a.port}").rstrip("/")
     print(f"\n  mode:       {'FAKE data' if a.fake else 'real engine'}", flush=True)
     print(f"  organizer:  http://127.0.0.1:{a.port}/?k={app.state.org_token}", flush=True)
     print(f"  fan (QR):   {pub}/fan?j={app.state.join_token}", flush=True)
+    rp = getattr(app.state.backend, "replay", None)
+    why = "fake mode" if a.fake else "not requested: no --sensors / SENSORS_CONFIG"
+    print(f"  sensors:    {rp.status_line() if rp else 'replay OFF (' + why + ')'}", flush=True)
     if phone_test:
         print(f"  phone test: logging to {DATA / 'phone_test' / 'events.jsonl'}", flush=True)
     print(flush=True)

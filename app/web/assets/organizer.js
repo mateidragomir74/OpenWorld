@@ -56,7 +56,7 @@ function paintMap(zones) {
     const tx = l.querySelectorAll('text.ztext');
     tx[1].textContent = pct(z.fill);
     tx[2].textContent = `${fmt(z.occupancy)} / ${fmt(z.capacity)}`;
-    tx[3].textContent = z.crowded ? 'Crowded' : z.idle ? 'Idle' : '';
+    tx[3].textContent = [z.crowded ? 'Crowded' : z.idle ? 'Idle' : '', z.gps_estimate != null ? `GPS ≈ ${fmt(z.gps_estimate)}` : ''].filter(Boolean).join('  ');
     const c = l.querySelector('.zchip');
     c.setAttribute('class', 'zchip ' + (z.source === 'camera' ? 'cam' : 'sim'));
     c.querySelector('text').textContent = z.source === 'camera' ? 'CAM' : 'SIM';
@@ -73,7 +73,7 @@ function paintRoutes(quests) {
   const g = $('#routes');
   const want = [...quests.active.map((q) => [q, 'route']), ...quests.drafts.map((q) => [q, 'route draft'])]
     .filter(([q]) => q.source.id !== q.dest.id && geo[q.source.id] && geo[q.dest.id]);
-  const key = want.map(([q, c]) => q.id + c).join('|');
+  const key = want.map(([q, c]) => q.id + c + q.dest.id).join('|');   // the model can move a draft to another place
   if (g.__k === key) return;
   g.__k = key; g.innerHTML = ''; routes = {};
   for (const [q, cls] of want) {
@@ -148,13 +148,21 @@ function camera(s) {
   if (mode !== camMode) {
     camMode = mode;
     $('#camview').innerHTML = mode === 'live'
-      ? '<img src="/camera.mjpg" alt="Live camera with people detected">'
+      ? '<img src="/camera.mjpg" alt="Live camera with the counting marks">'
       : `<div class="none"><b>No camera feed</b><span>${esc(c.reason || 'The camera is not running.')}</span><span>Zone counts on the map are simulated.</span></div>`;
     if (mode === 'live') $('#camview img').onerror = () => { camMode = null; };
   }
   $('#cam-chip').innerHTML = c.available ? `${chip('cam')}` : '';
-  const items = c.available ? c.areas.map((a) => `<li><span>${esc(a.name)}<br><small style="color:var(--dim)">AI count, live</small></span><span class="n">${fmt(a.count)}<small>people ${chip('cam')}</small></span></li>`).join('') : '';
+  const items = c.available ? c.areas.map((a) => `<li><span>${esc(a.name)}<br><small style="color:var(--dim)">Camera estimate, live</small></span><span class="n">${fmt(a.count)}<small>people ${chip('cam')}</small></span></li>`).join('') : '';
   patch($('#areas'), items || '<li class="empty">No camera counts right now.</li>');
+}
+function gps(s) {
+  const g = s.gps || { available: false }, panel = $('#gps-panel');
+  panel.hidden = !g.available;
+  if (!g.available) return;
+  const clk = (t) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+  $('#gps-run').innerHTML = `<span title="${esc(g.note || '')}">run ${clk(g.t_run)} of ${clk(g.duration_s)}, ${g.active_phones} phones active, people x${g.people_scale}</span>`;
+  patch($('#gps-areas'), g.areas.map((a) => `<li title="Simulated: ${a.phones} phones in ${esc(a.sim_zone)}, scaled to people by site total, then x${g.people_scale} for the festival map"><span>${esc(a.name)}<br><small style="color:var(--dim)">${a.phones} phones</small></span><span class="n">&asymp; ${fmt(a.people)}<small>people ${chip('sim')}</small></span></li>`).join(''));
 }
 function spark(h) {
   if (!h.length) return '';
@@ -163,7 +171,7 @@ function spark(h) {
   return `<svg viewBox="0 0 100 30" preserveAspectRatio="none"><polyline points="${pts}"/></svg>`;
 }
 function taps(s) {
-  patch($('#tapfeed'), s.taps.map((t) => `<li class="${t.idle ? 'isidle' : ''}"><div class="nm">${esc(t.name)}${t.idle ? '<span class="idle">Idle</span>' : ''}<span class="rt"><b>${t.rate.toFixed(1)}</b> taps/min</span></div>${spark(t.history)}</li>`).join(''));
+  patch($('#tapfeed'), s.taps.map((t) => `<li class="${t.idle ? 'isidle' : ''}"><div class="nm">${esc(t.name)}${t.idle ? '<span class="idle">Idle</span>' : ''}<span class="rt"><b>${t.rate.toFixed(1)}</b> ${t.source === 'replay' ? 'payments/min' : 'taps/min'}${t.source === 'replay' ? '<span class="src" title="Wristband payments from a simulated replay (crowd-simulator run), not live data"> · sim replay</span>' : ''}</span></div>${spark(t.history)}</li>`).join(''));
 }
 
 // ---------- quests ----------
@@ -175,7 +183,7 @@ const ladder = (q, draft) => `<ul class="ladder">${q.tiers.map((t, i) => {
 const route = (q) => q.source.id === q.dest.id
   ? `<div class="croute"><b>${esc(q.dest.name)}</b><span class="walk">stay and film</span></div>`
   : `<div class="croute"><b>${esc(q.source.name)}</b><span class="to">&rarr;</span><b>${esc(q.dest.name)}</b><span class="walk">${q.walk_min} min walk</span></div>`;
-const draftTag = (q) => `<span class="tag ${q.drafted_by === 'llm' ? 'llm' : ''}">${q.drafted_by === 'llm' ? 'AI draft' : 'Template'}</span>`;
+const draftTag = (q) => `<span class="tag ${q.drafted_by === 'llm' ? 'llm' : ''}">${q.drafted_by === 'llm' ? (q.kind === 'go' ? 'AI pick' : 'AI draft') : 'Template'}</span>`;
 const kindLabel = (q) => (q.kind === 'film' ? 'Clip quest, proof is a video' : 'Walk quest, proof is a wristband tap');
 
 let crowdedQueue = false;
@@ -183,7 +191,7 @@ function draftCard(q) {
   const busy = pending.has(q.id);
   const small = crowdedQueue;   // several drafts waiting: show the short form so the live quests stay in view
   return `<div class="ctop"><span>${kindLabel(q)}</span>${draftTag(q)}</div>
-  <div class="ctitle">${esc(q.title)}</div>${small ? '' : `<div class="cbody">${esc(q.body)}</div>`}${route(q)}
+  <div class="ctitle">${esc(q.title)}</div>${small ? '' : `<div class="cbody">${esc(q.body)}</div>`}${q.reason ? `<div class="why"><b>Why:</b> ${esc(q.reason)}</div>` : ''}${route(q)}
   ${small ? `<div class="cmeta"><span>Reward <b>${esc(q.tiers[q.tier_index].label)}</b>${q.tiers.length > 1 ? ', rises if too few accept' : ''}</span></div>` : ladder(q, true)}
   <div class="cmeta"><span><b>${fmt(q.slots)}</b> slots</span><span>Funded by <b>${esc(q.sponsor || q.funded_by)}</b></span></div>
   <div class="actions"><button class="btn primary" data-act="approve" data-id="${q.id}" ${busy ? 'disabled' : ''}>${busy ? 'Approving...' : 'Approve'}</button>
@@ -357,7 +365,7 @@ function render(s) {
   if (s.type !== 'snapshot') return;
   snap = s;
   if (!built) { buildMap(s.zones); built = true; requestAnimationFrame(frame); $('#qr').src = '/qr.png'; }
-  topbar(s); counters(s); camera(s); taps(s);
+  topbar(s); counters(s); camera(s); gps(s); taps(s);
   paintMap(s.zones); paintRoutes(s.quests); setMovers(s.movers, s.quests, s.speed);
   queue(s); trend(s); timetable(s);
   patch($('#demo-links'), '<a href="/artist" target="_blank" rel="noopener">Artist morning pack</a><a href="/soundcheck" target="_blank" rel="noopener">Sound check</a>' + (s.sponsors || []).map((x) => `<a href="/sponsor/${encodeURIComponent(x.id)}" target="_blank" rel="noopener">${esc(x.name)} receipt</a>`).join(''));

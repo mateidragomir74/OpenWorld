@@ -49,8 +49,8 @@ def approved_quest(app, client, pick=lambda q: q["source"]["id"] == "main_front"
 
 # ---------------------------------------------------------------- auth
 @pytest.mark.parametrize("method,path", [
-    ("get", "/"), ("get", "/artist"), ("get", "/sponsor/fizzo"), ("get", "/camera.mjpg"), ("get", "/qr.png"),
-    ("get", "/api/snapshot"), ("get", "/api/artist/pack"), ("get", "/api/sponsor/fizzo"),
+    ("get", "/"), ("get", "/artist"), ("get", "/sponsor/cocacola"), ("get", "/camera.mjpg"), ("get", "/qr.png"),
+    ("get", "/api/snapshot"), ("get", "/api/artist/pack"), ("get", "/api/sponsor/cocacola"),
     ("post", "/api/quests/q1/approve"), ("post", "/api/quests/q1/reject"), ("post", "/api/autopilot"),
     ("post", "/api/scenario/reset"),
 ])
@@ -89,6 +89,19 @@ def test_assets_have_no_traversal_or_listing(tmp_path):
     assert c.get("/assets/").status_code in (404, 405)
     assert c.get("/assets/..%2fserver.py").status_code == 404
     assert c.get("/assets/common.js").status_code == 200
+
+
+def test_sim_view_is_organizer_only_and_allow_listed(tmp_path):
+    _, c = make(tmp_path)
+    assert c.get("/sim/").status_code == 401
+    org(c)
+    r = c.get("/sim/")
+    assert r.status_code == 200 and "Festival crowd simulator" in r.text
+    assert c.get("/sim/src/applink.js").headers["content-type"].startswith("text/javascript")
+    assert c.get("/sim/vendor/three.module.js").status_code == 200
+    for bad in ("/sim/serve.py", "/sim/README.md", "/sim/bench/results_all.json", "/sim/src/../serve.py",
+                "/sim/src/..%2fserve.py", "/sim/vendor/../../app/server.py", "/sim/tools/headless.mjs"):
+        assert c.get(bad).status_code == 404, bad
 
 
 # ---------------------------------------------------------------- websockets

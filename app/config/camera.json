@@ -1,14 +1,82 @@
 {
   "source": "data/footage/pexels-35386384-6to18s-4k.mp4",
   "areas": {
-    "front": [[0.20, 0.30], [0.68, 0.30], [0.68, 0.80], [0.20, 0.80]],
-    "back": [[0.68, 0.62], [1.0, 0.62], [1.0, 1.0], [0.5, 1.0], [0.5, 0.80], [0.68, 0.80]]
+    "front": [
+      [
+        0.2,
+        0.3
+      ],
+      [
+        0.68,
+        0.3
+      ],
+      [
+        0.68,
+        0.8
+      ],
+      [
+        0.2,
+        0.8
+      ]
+    ],
+    "back": [
+      [
+        0.5,
+        1.0
+      ],
+      [
+        1.0,
+        1.0
+      ],
+      [
+        1.0,
+        0.62
+      ],
+      [
+        0.68,
+        0.62
+      ]
+    ]
   },
-  "scale": {"front": 33, "back": 48},
-  "imgsz": 960,
-  "model": "yolo11n",
-  "sliced": true,
-  "max_side": 0,
   "overlay": "dots",
-  "note": "Demo footage: 12 s stretch (6.4 s to 18.4 s) of Pexels video 35386384 (daytime beach stage concert), 4K, looped. Detector: yolo11n on 640 px tiles upscaled to 960 (sliced), about 2 to 3 updates/s; the streamed picture runs at about 15 fps independently. Counts are raw detected heads per area and undercount the packed crowd in front of the stage; `scale` converts them to an estimated zone headcount and is a DEMO CALIBRATION (not a measurement): over one loop it keeps front at about 88-99% of main_front capacity (4000) and back at about 41-53% of main_back capacity (5000), below the 0.60 dest_available threshold. Areas are fixed polygons and the camera zooms in slowly over the loop. The stage roof shows readable event text (an independence-anniversary banner)."
+  "note": "Demo footage: 12 s stretch (6.4 s to 18.4 s) of Pexels video 35386384 (daytime beach stage concert), 4K, looped from 2.0 s into the file (loop_start_s): the first 2 s are zoomed out, so the fixed areas cover mostly empty sand and the front reads 56-83% there; that is the camera's zoom, not the crowd. Method headblob (app/sensing/dense.py), set up as spike 6 did for this clip: ground quads front (as before) and back (4-point stand-in for the earlier 6-point polygon), sizes 36x32 m and 37x23 m and kappa 0.75 are BY-EYE GUESSES, sand tolerance k=8 (set by eye), sand reference = a bare patch between the tent and the pen. On this clip blobs also land on trusses, posts and bunting (spike 6 overlays), the camera zooms while the areas stay fixed, and there is NO TRUTH: the anchors are a DEMO CALIBRATION (not a measurement), one per area mapping the clip's mean blob count (over the stretch the app plays, 2.0 s to 12 s) to front 3740 (93.5% of main_front capacity 4000) and back 2350 (47% of main_back 5000), the same targets the YOLO detector's demo scale used before it was removed on 12 Dec. The stage roof shows readable event text (an independence-anniversary banner).",
+  "method": "headblob",
+  "smooth_window": 3,
+  "headblob": {
+    "size_m": {
+      "front": [
+        36,
+        32
+      ],
+      "back": [
+        37,
+        23
+      ]
+    },
+    "kappa": 0.75,
+    "ref": [
+      0.333,
+      0.75,
+      0.375,
+      0.817
+    ],
+    "params": {
+      "k": 8.0
+    },
+    "anchors": {
+      "front": [
+        [
+          653.8,
+          3740.0
+        ]
+      ],
+      "back": [
+        [
+          155.6,
+          2350.0
+        ]
+      ]
+    }
+  },
+  "loop_start_s": 2.0
 }

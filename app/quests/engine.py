@@ -9,7 +9,7 @@ import math
 import re
 
 from app.core.models import Quest, Reward, quest_public
-from app.quests.drafting import BODY_MAX, TITLE_MAX, TemplateDrafter, fit
+from app.quests.drafting import BODY_MAX, REASON_MAX, TITLE_MAX, TemplateDrafter, fit
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f  ]")
 
@@ -126,9 +126,9 @@ class QuestEngine:
             used += q.spent + q.fee_earned + pending * unit
         return used
 
-    def _sponsor_slots(self, s: dict, unit_fee: float, reward_cost: float) -> int:
+    def _sponsor_slots(self, s: dict, unit_fee: float, reward_cost: float, exclude: Quest | None = None) -> int:
         unit = reward_cost + unit_fee
-        remaining = s["budget"] - self._sponsor_committed(s["id"])
+        remaining = s["budget"] - self._sponsor_committed(s["id"], exclude)
         return 10 ** 6 if unit <= 0 else max(0, int(remaining // unit))
 
     # ------------------------------------------------------------- rewards
@@ -136,11 +136,13 @@ class QuestEngine:
     def _reward(d: dict, funded_by: str) -> Reward:
         return Reward(kind=d["kind"], label=d["label"], cost=float(d["cost"]), funded_by=funded_by)
 
+    def _funds(self, s: dict, dest_id: str) -> bool:
+        """A sponsor funds a place when it is the sponsor's own zone or the place is a kind it funds."""
+        return s.get("zone_id") == dest_id or self.world.zones[dest_id].kind in s.get("funds_kinds", [])
+
     def _sponsor_for(self, dest_id: str, proof: str) -> dict | None:
-        z = self.world.zones[dest_id]
         for s in self.world.sponsors.values():
-            funds = s.get("zone_id") == dest_id or (s.get("zone_id") is None and z.kind in s.get("funds_kinds", ["bar"]))
-            if not funds:
+            if not self._funds(s, dest_id):
                 continue
             fee = s["fee_per_clip"] if proof == "clip" else s["fee_per_visitor"]
             if self._sponsor_slots(s, fee, s["reward"]["cost"]) >= MIN_SPONSOR_SLOTS:
@@ -162,25 +164,61 @@ class QuestEngine:
         status = [d for d in venue.get("viewpoint", []) if d["kind"] == "status"][:1]
         return [self._reward(d, "organizer") for d in status], None
 
-    def _dest_option(self, dest_id: str, source_id: str, film_type: str | None, proof: str) -> dict | None:
-        tiers, sponsor = self._tiers(dest_id, film_type, proof)
+    def _dest_option(self, dest_id: str, source_id: str, film_type: str | None, proof: str,
+                     funding: str = "auto", exclude: Quest | None = None) -> dict | None:
+        """One way to send people to `dest_id`. `funding`: "auto" (first funding sponsor, else venue),
+        "venue", or a sponsor id (None if that sponsor does not fund the place or cannot afford it)."""
+        z = self.world.zones[dest_id]
+        if funding == "auto":
+            tiers, sponsor = self._tiers(dest_id, film_type, proof)
+        elif funding == "venue":
+            tiers, sponsor = [self._reward(d, f"venue:{dest_id}") for d in self.world.config["venue_rewards"].get(z.kind, [])], None
+        else:
+            sponsor = self.world.sponsors.get(funding)
+            if sponsor is None or not self._funds(sponsor, dest_id):
+                return None
+            tiers = [self._reward(sponsor["reward"], f"sponsor:{sponsor['id']}")]
         if not tiers:
             return None
-        ceiling = self._ceiling(dest_id, film_type)
+        ceiling = self._ceiling(dest_id, film_type, exclude)
+        fee, left = 0.0, None
         if sponsor:
             fee = sponsor["fee_per_clip"] if proof == "clip" else sponsor["fee_per_visitor"]
-            ceiling = min(ceiling, self._sponsor_slots(sponsor, fee, max(t.cost for t in tiers)))
+            affordable = self._sponsor_slots(sponsor, fee, max(t.cost for t in tiers), exclude)
+            if funding not in ("auto", "venue") and affordable < MIN_SPONSOR_SLOTS:
+                return None
+            ceiling = min(ceiling, affordable)
+            left = round(sponsor["budget"] - self._sponsor_committed(sponsor["id"], exclude), 2)
         if ceiling < 1:
             return None
-        z = self.world.zones[dest_id]
         return {
+            "option_id": f"{dest_id}:{sponsor['id'] if sponsor else 'venue'}",
             "zone_id": dest_id, "name": z.name, "kind": z.kind, "fill": round(self.world.fill(dest_id), 4),
             "walk_min": self.world.walk_minutes(source_id, dest_id), "slot_ceiling": ceiling,
             "tiers": [{"kind": t.kind, "label": t.label, "cost": t.cost, "funded_by": t.funded_by} for t in tiers],
             "sponsor_id": sponsor["id"] if sponsor else None,
+            "sponsor_name": sponsor["name"] if sponsor else None,
+            "fee_per_visitor": fee, "sponsor_budget_left": left,
         }
 
-    # ---------------------------------------------------------------- tick
+    def _go_menu(self, source_id: str, exclude: Quest | None = None) -> list[dict]:
+        """Every allowed (destination x funding) option for a go quest out of `source_id`."""
+        w, th = self.world, self.th
+        menu = []
+        for dest, dz in w.zones.items():
+            if dest == source_id or dz.kind not in GO_KINDS or not dz.terminals:
+                continue
+            if w.walk_minutes(source_id, dest) > th["max_walk_min"]:
+                continue
+            df = w.fill(dest)
+            if df >= th["dest_limit"] or not (df <= th["dest_available"] or self._bar_idle(dest)):
+                continue
+            for funding in [sid for sid, s in w.sponsors.items() if self._funds(s, dest)] + ["venue"]:
+                o = self._dest_option(dest, source_id, None, "tap", funding, exclude)
+                if o:
+                    menu.append(o)
+        return menu
+
     def tick(self) -> list[dict]:
         now = self.clock.now()
         if self._epoch != self.world.epoch:
@@ -342,18 +380,7 @@ class QuestEngine:
             excess = max(1, w.occupancy(src) - int(th["cleared"] * z.capacity))
             trig = {"type": "crowded", "source_fill": round(f, 3)}
             if free(self._key(src, "go", None)):
-                opts = []
-                for dest, dz in w.zones.items():
-                    if dest == src or dz.kind not in GO_KINDS or not dz.terminals:
-                        continue
-                    if w.walk_minutes(src, dest) > th["max_walk_min"]:
-                        continue
-                    df = w.fill(dest)
-                    if df >= th["dest_limit"] or not (df <= th["dest_available"] or self._bar_idle(dest)):
-                        continue
-                    o = self._dest_option(dest, src, None, "tap")
-                    if o:
-                        opts.append(o)
+                opts = self._go_menu(src)
                 if opts:
                     draft("go", None, "tap", src, opts, excess, trig)
             if src == MAIN_ZONE and DECK_ZONE in w.zones and free(self._key(src, "film", "dispersal_angle")) \
@@ -423,20 +450,28 @@ class QuestEngine:
             "destinations": dest_opts, "default_slots": default_slots,
             "taste_groups": groups,
             "sponsor_budgets": {s["id"]: round(s["budget"] - self._sponsor_committed(s["id"]), 2) for s in w.sponsors.values()},
-            "artist": set_["artist"] if set_ else None,
+            # a go quest has no set of its own: tell the model who is playing at the crowded place right now
+            "artist": set_["artist"] if set_ else next((s["artist"] for s in w.timetable if s["zone_id"] == source
+                                                        and w.set_window(s)[0] <= now < w.set_window(s)[1]), None),
             "thresholds": dict(self.th),
         }
+        def pick(o: dict | None) -> dict | None:
+            if not isinstance(o, dict):
+                return None
+            by_id = {d["option_id"]: d for d in dest_opts}
+            return by_id.get(o.get("option_id")) or next((d for d in dest_opts if d["zone_id"] == o.get("dest_zone")), None)
+
         try:
             out = self.drafter.draft(options)
             drafted_by = str(out.get("drafted_by", "llm"))
-            opt = {d["zone_id"]: d for d in dest_opts}.get(out.get("dest_zone"))
+            opt = pick(out)
         except Exception:
             out, opt = None, None
         if opt is None:  # drafter failed or chose something not allowed: use the template
             out = self._template.draft(options)
             drafted_by = "template"
-            opt = {d["zone_id"]: d for d in dest_opts}[out["dest_zone"]]
-        tiers, _ = self._tiers(opt["zone_id"], film_type, proof)
+            opt = pick(out)
+        tiers = [self._reward(t, t["funded_by"]) for t in opt["tiers"]]
         slots = max(1, min(int(out.get("slots") or default_slots), opt["slot_ceiling"]))
         tier_index = max(0, min(int(out.get("tier_index") or 0), len(tiers) - 1))
         variants = {}
@@ -457,6 +492,7 @@ class QuestEngine:
             budget_cap=0.0, spent=0.0, status="draft", closed_reason=None, created_at=now, approved_at=None,
             offered_to=set(), accepted={}, completed={}, drafted_by=drafted_by,
             set_id=set_["id"] if set_ else None, taste_filter=taste_filter,
+            reason=fit(out.get("reason", ""), REASON_MAX), option_id=opt["option_id"],
             audience="wide" if film_type == "drop_your_clip" or taste_filter else "narrow",
         )
         w.quests[q.id] = q
@@ -469,9 +505,14 @@ class QuestEngine:
                 pass
         return q
 
+    @staticmethod
+    def _rules_reason(o: dict) -> str:
+        return f"{o['name']}: {int(round(o['walk_min']))} min, {int(round(o['fill'] * 100))}% full. {o.get('sponsor_name') or 'The festival'} pays."
+
     def revise_draft(self, quest_id: str, out: dict) -> dict:
-        """Apply a late drafter result (copy, slots, starting tier) to a quest that is still a draft.
-        Everything is clamped exactly as in `_draft`; the destination is never changed here."""
+        """Apply a late drafter result to a quest that is still a draft. Copy, slots and starting tier are
+        clamped exactly as in `_draft`. A go quest may also switch to another option of a fresh menu
+        (destination, sponsor, reward); a reply naming an option that is not on the menu changes nothing."""
         q = self.world.quests.get(quest_id)
         if q is None:
             return self._refuse("unknown_quest")
@@ -479,6 +520,13 @@ class QuestEngine:
             return self._refuse("not_draft")
         if not isinstance(out, dict):
             return self._refuse("bad_revision")
+        opt = None
+        if q.kind == "go" and "option_id" in out:
+            oid = out["option_id"]
+            opt = next((o for o in self._go_menu(q.source_zone, exclude=q)
+                        if isinstance(oid, str) and o["option_id"] == oid.strip()), None)
+            if opt is None:
+                return self._refuse("off_menu")
         title, body = fit(out.get("title", ""), TITLE_MAX), fit(out.get("body", ""), BODY_MAX)
         if not title or not body:
             return self._refuse("bad_revision")
@@ -489,8 +537,20 @@ class QuestEngine:
                 variants[taste] = {"title": fit(v["title"], TITLE_MAX), "body": fit(v["body"], BODY_MAX)}
         if variants:
             q.variants = variants
-        try:
+        if opt is not None:
+            sponsor = self.world.sponsors.get(opt["sponsor_id"]) if opt["sponsor_id"] else None
+            q.dest_zone, q.option_id, q.sponsor_id = opt["zone_id"], opt["option_id"], opt["sponsor_id"]
+            q.fee_per_visitor = sponsor["fee_per_visitor"] if sponsor else 0.0
+            q.fee_per_clip = 0.0
+            q.reward_tiers = [self._reward(t, t["funded_by"]) for t in opt["tiers"]]
+            q.tier_index = 0
+            reason = out.get("reason")
+            q.reason = fit(reason, REASON_MAX) if isinstance(reason, str) and reason.strip() else self._rules_reason(opt)
+            ceiling = opt["slot_ceiling"]
+            q.slots = max(1, min(q.slots, ceiling))
+        else:
             ceiling = max(1, self._ceiling(q.dest_zone, q.film_type))
+        try:
             if out.get("slots") is not None:
                 q.slots = max(1, min(int(out["slots"]), ceiling, q.slots if self._is_self_quest(q) else ceiling))
             if out.get("tier_index") is not None:

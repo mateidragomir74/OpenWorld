@@ -11,7 +11,7 @@ Estimators are plug-ins with one interface:
 The pipeline smooths with the app's real Smoother (window 7) either before the scale (detector, as the app and spike 5 do) or after the map
 (headblob, as spike 6 did), and compares with truth.csv. Writes results.json, series.csv and series.png into the run folder.
 Nothing about the estimators is tuned to the simulator: detector settings are those of app/config/camera.json, the head-blob code is
-spikes/6-dense-measure/dense.py with its default parameters.
+app/sensing/dense.py (moved there unchanged from spikes/6-dense-measure/dense.py) with its default parameters.
 """
 from __future__ import annotations
 
@@ -52,6 +52,8 @@ class Ctx:
         self.idx = list(range(0, self.nframes, self.every))
         self.t = np.array([i / self.fps for i in self.idx])
         im = cv2.imread(str(self.dir / "frames" / "00000.jpg"))
+        if im is None:                      # frames deleted after evaluation: the kept hold frame has the same size
+            im = cv2.imread(str(self.dir / "hold_frame.jpg"))
         self.h, self.w = im.shape[:2]
         self.true = {z: self.truth[f"{z}_count"][self.idx] for z in ZONES}
         self.vis = {z: self.truth[f"{z}_visible"][self.idx] for z in ZONES}
@@ -69,21 +71,18 @@ def phase_of(t):
     return PHASES[-1][0]
 
 
-# ------------------------------------------------------------------ estimator 1: the app's detector
+# ------------------------------------------------------------------ estimator 1: the detector the app used before 12 Dec (baseline)
 class Detector:
     name = "detector"
     smooth_first = True
 
-    def __init__(self):
-        self.cfg = json.loads((REPO / "app" / "config" / "camera.json").read_text(encoding="utf-8"))
-
     def prepare(self, ctx):
-        from app.sensing.counter import _Detector
-        c = self.cfg
-        # settings of app/config/camera.json: model, imgsz, sliced, max_side; tile 640 and conf 0.25 are ZoneCounter's defaults
-        self.det = _Detector(c.get("model", "yolo11n"), "cuda", c.get("imgsz", 1280), c.get("sliced", False), 640, 0.25)
+        from detector_baseline import SETTINGS, Detector as YoloDetector
+        # the settings app/config/camera.json had while the app used the detector (it now counts with head blobs)
+        c = SETTINGS
+        self.det = YoloDetector(c["model"], "cuda", c["imgsz"], c["sliced"], c["tile"], c["conf"])
         self.polys = {z: ctx.areas[z]["body"] for z in ZONES}    # polygon at 0.9 m, where a detection box centre lies (as spike 5)
-        self.max_side = c.get("max_side", 0)
+        self.max_side = 0
 
     def measure(self, frame, ctx):
         from app.sensing.counter import count_in_areas
@@ -117,8 +116,8 @@ class HeadBlob:
     CAL_TIMES = (5.0, 15.0, 27.0, 43.0)     # the 4 labelled frames: calm, mid-surge, packed hold, late dispersal (no empty-site frame)
 
     def prepare(self, ctx):
-        import dense as D
-        from common import ref_mask_outside
+        from app.sensing import dense as D          # the app's own copy, the one the live counter runs
+        from app.sensing.dense import ref_mask_outside
         self.D = D
         self.areas = {}
         for z in ZONES:
@@ -133,7 +132,7 @@ class HeadBlob:
         return {z: float(r[z]["blobs"]) for z in ZONES}
 
     def calibrate(self, ctx, samples):
-        from calib import fit_map
+        from app.sensing.dense import fit_map
         pick = [int(np.argmin(np.abs(ctx.t - t))) for t in self.CAL_TIMES]
         self.cal_idx = pick
         self.maps = {z: fit_map([samples[j][z] for j in pick], [ctx.true[z][j] for j in pick]) for z in ZONES}
@@ -175,6 +174,7 @@ def analyse(ctx, raw, est, est_est_time):
     out = {"n_samples": len(t), "samples_per_s": round(1 / (t[1] - t[0]), 2)}
     out["detection_share_by_phase"] = {z: {p: round(float(raw[z][ph == p].sum() / max(ctx.true[z][ph == p].sum(), 1)), 4) for p, _, _ in PHASES} for z in ZONES}
     out["raw_measure_mean_by_phase"] = {z: {p: round(float(raw[z][ph == p].mean()), 2) for p, _, _ in PHASES} for z in ZONES}
+    out["finds_5pct_of_pen_when_calm"] = bool(out["detection_share_by_phase"]["front"]["calm"] >= 0.05)   # detector only: below this its calm-fitted scale is not meaningful
     out["spearman_raw_vs_true"] = {z: spearman(raw[z], ctx.true[z]) for z in ZONES}
     out["spearman_raw_vs_true"]["both_zones_pooled"] = spearman(np.concatenate([raw[z] for z in ZONES]), np.concatenate([ctx.true[z] for z in ZONES]))
     out["spearman_estimate_vs_true"] = {z: spearman(est[z], ctx.true[z]) for z in ZONES}
