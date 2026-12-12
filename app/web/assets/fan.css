@@ -90,3 +90,9 @@ input[type=file].hidden { position: absolute; width: 1px; height: 1px; opacity: 
 #offers { touch-action: pan-y; }
 @media (max-width: 360px) { h1.poster { font-size: 54px; } .dest { font-size: 60px; } .quest h2 { font-size: 38px; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* consent before filming (UGC social quests) */
+.consent { display: flex; align-items: center; gap: 12px; margin: 0 0 4px; padding: 12px 14px; border: 3px solid var(--ink); border-radius: 16px; background: var(--white); color: var(--ink); font: 800 18px/1.25 var(--poster); cursor: pointer; text-align: left; }
+.consent input { width: 28px; height: 28px; flex: none; accent-color: var(--ink); margin: 0; }
+.dock .consent-fine { margin: 6px auto 12px; }
+label.cta.off { opacity: 0.45; filter: saturate(.4); pointer-events: none; box-shadow: none; }

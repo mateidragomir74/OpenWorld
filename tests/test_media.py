@@ -198,3 +198,90 @@ def test_tag_check_fails_on_a_video_without_the_tag(world):
                     "-pix_fmt", "yuv420p", str(plain)], check=True)
     share, _ = _tag_coverage(plain, 0.5, world["dir"])
     assert share < 0.1
+
+
+# ------------------------------------------------------------------ templates (UGC social quests)
+T = lambda **kw: {**autoedit.TEMPLATE_DEFAULTS, **kw}
+
+
+def test_template_none_equals_defaults(world):
+    a = autoedit.make_edit([world["clip"]], world["track"], world["dir"] / "d0.mp4", {"artist": "A"})
+    b = autoedit.make_edit([world["clip"]], world["track"], world["dir"] / "d1.mp4", {"artist": "A"}, template=T())
+    assert a["cuts"] == b["cuts"] and a["audio_start_s"] == b["audio_start_s"] and b["audio"] == "clean"
+
+
+@pytest.mark.parametrize("dur", [7, 15])
+def test_template_duration(world, dur):
+    out = world["dir"] / f"dur{dur}.mp4"
+    autoedit.make_edit([world["clip"]], world["track"], out, {}, template=T(duration_s=dur))
+    assert abs(autoedit.probe(out)["duration"] - dur) <= 0.2
+
+
+def test_template_beats_and_punch(world):
+    r2 = autoedit.make_edit([world["clip"]], world["track"], world["dir"] / "b2.mp4", {}, template=T(beats_per_shot=2, punch_in=1.3))
+    r8 = autoedit.make_edit([world["clip"]], world["track"], world["dir"] / "b8.mp4", {}, template=T(beats_per_shot=8, punch_in=1.0))
+    assert len(r2["cuts"]) > len(r8["cuts"])                       # test track is 120 bpm: 1.0 s shots vs 4.0 s
+    assert {s["zoom"] for s in r2["shots"]} == {1.0, 1.3} and {s["zoom"] for s in r8["shots"]} == {1.0}
+
+
+def test_template_own_audio_and_skips(world):
+    r = autoedit.make_edit([world["clip"]], world["track"], world["dir"] / "own.mp4", {}, template=T(audio="own"))
+    assert r["audio"] == "own" and r["audio_start_s"] is None
+    with pytest.raises(autoedit.TemplateSkipped) as e:
+        autoedit.make_edit([world["clip"]], None, world["dir"] / "x.mp4", {}, template=T(audio="clean"))
+    assert e.value.reason == "no_track"
+    with pytest.raises(autoedit.TemplateSkipped) as e:
+        autoedit.make_edit([world["clip"]], world["track"], world["dir"] / "y.mp4", {}, template=T(duration_s=30))
+    assert e.value.reason == "clip_too_short"                      # the fixture clip is 10 s
+
+
+def test_template_start_at_start(world):
+    r = autoedit.make_edit([world["clip"]], world["track"], world["dir"] / "st.mp4", {}, template=T(start_at="start", duration_s=7))
+    assert 0 <= r["audio_start_s"] - r["offset_s"] < 0.6          # first beat at or after the matched offset
+
+
+@pytest.mark.parametrize("style", ["bottom", "top_hook", "none", "stats_card"])
+def test_tag_survives_every_caption_style(world, style):
+    out = world["dir"] / f"cap_{style}.mp4"
+    autoedit.make_edit([world["clip"]], world["track"], out, {"artist": "A", "hook": "h"},
+                       template=T(caption_style=style, hook_text="Wait for the drop", duration_s=7))
+    for t in (0.0, 3.5, 6.5):
+        share, n = _tag_coverage(out, t, world["dir"])
+        assert n > 400 and share >= 0.9, (style, t, share)
+
+
+def test_audio_energy_window(world):
+    assert 0.0 <= rank.audio_energy(world["clip"], max_s=2.0) <= 1.0
+
+
+def test_stats_card_text_and_numbers():
+    assert autoedit.stats_numbers("Neon Tide", "NOVA K", None) == autoedit.stats_numbers("Neon Tide", "NOVA K", None)   # same song, same number
+    plays, minutes = autoedit.stats_numbers("Neon Tide", "NOVA K", 179)
+    assert plays == 179 and minutes == round(179 * autoedit.STATS_TRACK_MIN)
+    assert autoedit.stats_caption("E85", 179) == "Spotify told me u listened to E85 179 times but i remembered 180"
+    p, _ = autoedit.stats_numbers("Other", "X", None)
+    assert 100 <= p <= 250
+
+
+def test_stats_card_is_compact_and_high(tmp_path):
+    """Card right under the tag, the line right under the card, smaller than before, nothing in the middle of the frame."""
+    from PIL import Image
+    png = tmp_path / "card.png"
+    autoedit.render_overlay(png, {"artist": "Don Toliver", "song": "E85"}, style="stats_card", plays=179)
+    a = np.asarray(Image.open(png).convert("RGBA"))[..., 3]
+    assert a[232:252].max() == 0                    # a clear gap between the tag (ends at y 226) and the card
+    assert a[270:450, 150:930].mean() > 150         # the card
+    rows = np.where(a[480:].max(axis=1) == 255)[0] + 480
+    assert rows.min() < 560 and rows.max() < 760    # the line starts just under the card and ends well above the middle
+    assert a[760:].max() < 255
+
+
+def test_stats_card_uses_the_cover_image(tmp_path):
+    from PIL import Image
+    cover = tmp_path / "cover.jpg"
+    Image.new("RGB", (600, 600), (0, 200, 0)).save(cover)
+    png = tmp_path / "card.png"
+    autoedit.render_overlay(png, {"artist": "Don Toliver", "song": "E85", "cover": str(cover)}, style="stats_card")
+    px = np.asarray(Image.open(png).convert("RGBA"))[..., :3].reshape(-1, 3)
+    assert ((px[:, 1] > 180) & (px[:, 0] < 40) & (px[:, 2] < 40)).sum() > 100 * 100     # the cover is pasted in
+    autoedit.render_overlay(png, {"artist": "Don Toliver", "song": "E85", "cover": str(tmp_path / "missing.jpg")}, style="stats_card")

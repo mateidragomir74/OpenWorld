@@ -64,7 +64,7 @@ for tastes in (["trap"], ["house"], ["manele", "pop"]):
     phones.append({"sid": j["sid"], "tastes": tastes, "name": j["state"]["fan"]["name"]})
 step("3 three phones join without giving a name", len(phones) == 3, ", ".join(p["name"] for p in phones))
 
-drafts = wait(lambda: (lambda d: d if any(q["proof"] == "tap" for q in d) and any(q["proof"] == "clip" for q in d) else None)(snap()["quests"]["drafts"]), 90)
+drafts = wait(lambda: (lambda d: d if any(q["proof"] == "tap" for q in d) and any(q["proof"] == "clip" and q["drafted_by"] != "social" for q in d) else None)(snap()["quests"]["drafts"]), 90)
 step("2 the system drafts a walk quest and a film quest", drafts, drafts and "; ".join(f"{q['title']} ({q['drafted_by']})" for q in drafts))
 if not drafts:
     sys.exit(1)
@@ -72,7 +72,7 @@ llm = wait(lambda: [q for q in snap()["quests"]["drafts"] if q["drafted_by"] == 
 step("2 the language model rewrote at least one draft before approval", llm, llm and llm[0]["title"])
 drafts = snap()["quests"]["drafts"]
 go = next(q for q in drafts if q["proof"] == "tap" and q["source"]["id"] == "main_front") if any(q["proof"] == "tap" and q["source"]["id"] == "main_front" for q in drafts) else next(q for q in drafts if q["proof"] == "tap")
-film = next((q for q in drafts if q["film_type"] == "dispersal_angle"), None) or next(q for q in drafts if q["proof"] == "clip")
+film = next((q for q in drafts if q["film_type"] == "dispersal_angle"), None) or next(q for q in drafts if q["proof"] == "clip" and q["drafted_by"] != "social")
 EDITED = "Free drink at Bar Nord, 3 minutes away"
 r = c.post(f"{BASE}/api/quests/{go['id']}/approve", params={"k": ORG}, json={"title": EDITED, "slots": max(20, go["slots"] - 10)}).json()
 live = next((q for q in snap()["quests"]["active"] if q["id"] == go["id"]), None)
@@ -119,7 +119,7 @@ step("4 accepted never exceeds the slots", live and live["accepted"] <= live["sl
 if CLIP and CLIP.exists():
     step("5 a second fan accepts the film quest", film_ok, film_detail)
     t0 = time.time()
-    up = c.post(f"{BASE}/api/fan/{b['sid']}/clip/{film['id']}", files={"file": (CLIP.name, CLIP.read_bytes(), "video/mp4")})
+    up = c.post(f"{BASE}/api/fan/{b['sid']}/clip/{film['id']}?consent=1", files={"file": (CLIP.name, CLIP.read_bytes(), "video/mp4")})
     step("5 the clip upload is accepted", up.status_code == 200, f"{CLIP.stat().st_size / 1e6:.1f} MB, HTTP {up.status_code} {up.text[:80]}")
     ready = wait(lambda: (lambda cl: cl if cl and cl.get("status") in ("ready", "failed") else None)(state(b).get("clip")), 120, 1)
     secs = round(time.time() - t0, 1)
@@ -133,7 +133,10 @@ if CLIP and CLIP.exists():
                                 "-of", "json", str(out)], capture_output=True, text=True).stdout
         info = json.loads(probe)
         v, dur = info["streams"][0], float(info["format"]["duration"])
-        step("5 the edit is a 15-second vertical video", (v["width"], v["height"]) == (1080, 1920) and abs(dur - 15) < 0.3, f"{v['width']}x{v['height']} {v['codec_name']} {dur:.1f} s")
+        # a clip selected for the social pack gets the leading template's edit, which may be 7, 15 or 30 s long
+        lengths = (7, 15, 30) if ready.get("selected") else (15,)
+        step("5 the edit is a vertical video of the expected length", (v["width"], v["height"]) == (1080, 1920) and any(abs(dur - n) < 0.3 for n in lengths),
+             f"{v['width']}x{v['height']} {v['codec_name']} {dur:.1f} s{' (selected for social)' if ready.get('selected') else ''}")
         other = c.get(f"{BASE}{url.replace(b['sid'], phones[2]['sid'])}") if b["sid"] in url else None
         if other is not None:
             step("5 another fan cannot fetch that edit", other.status_code in (401, 403, 404), f"HTTP {other.status_code}")

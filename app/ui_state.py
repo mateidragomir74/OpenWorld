@@ -188,6 +188,7 @@ class RealBackend:
             "seconds_left": left, "funded_by": sponsor or cur["funded_by_name"],
             "sponsor": sponsor, "fee_per_visitor": fee,
             "drafted_by": q.drafted_by, "reason": getattr(q, "reason", "") or "", "option_id": getattr(q, "option_id", None),
+            "social_id": getattr(q, "social_id", None),
             "closed_reason": q.closed_reason,
             "source_fill_at_approval": q.source_fill_at_approval,
             "approved_ago_s": None if q.approved_at is None else self._real_s(now - q.approved_at),
@@ -336,6 +337,16 @@ class RealBackend:
         self.fans_n += 1
         fan = self.world.add_phone_fan(f"Fan {26 + self.fans_n}", tastes, self.world.role("join"))
         return fan.id
+
+    def zone_list(self) -> list[dict]:
+        return [{"id": zid, "name": z.name, "kind": z.kind} for zid, z in self.world.zones.items()]
+
+    def place_fan(self, fan_id: str, zone_id: str) -> bool:
+        """Organizer-only test phone: stand this phone fan in another area (it leaves one zone, joins the other)."""
+        if zone_id not in self.world.zones or fan_id not in self.world.fans:
+            return False
+        self.world.move(fan_id, zone_id)
+        return True
 
     def _reward_dict(self, q, tier_idx: int) -> dict:
         r = q.reward_tiers[min(tier_idx, len(q.reward_tiers) - 1)]
