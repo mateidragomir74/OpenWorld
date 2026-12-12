@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arrival codes</title>
+<style>
+  body { margin: 0; font: 500 16px/1.4 system-ui, sans-serif; background: #f4f4f8; color: #0c0c2a; }
+  header { padding: 16px 20px; background: #0c0c2a; color: #fff; display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 22px; }
+  header p { margin: 0; opacity: .8; }
+  label { margin-left: auto; font-weight: 700; }
+  main { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; padding: 20px; }
+  .code { background: #fff; border-radius: 16px; padding: 16px; text-align: center; box-shadow: 0 2px 10px rgba(0,0,0,.08); break-inside: avoid; }
+  .code h2 { margin: 0 0 4px; font-size: 22px; }
+  .code img { width: 220px; height: 220px; image-rendering: pixelated; }
+  .code small { display: block; opacity: .7; }
+  .code.none { opacity: .55; }
+  .err { padding: 20px; font-weight: 700; color: #a00; }
+  @media print { header { display: none; } body { background: #fff; } .code { box-shadow: none; border: 1px solid #ccc; } .code.none { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Arrival codes</h1>
+  <p id="sub">One code per place. Fans with a quest to that place scan it with the phone camera; it works without signal.</p>
+  <label><input type="checkbox" id="all"> show places without a wristband point</label>
+</header>
+<main id="codes"></main>
+<script type="module">
+import { api, esc } from '/assets/common.js';
+const box = document.getElementById('codes');
+async function load() {
+  const r = await api('/api/arrive/codes', 'GET');
+  if (!r.ok) { box.innerHTML = `<div class="err">${r.network ? 'No connection to the server.' : 'Open this page from the organizer link.'}</div>`; return; }
+  const all = document.getElementById('all').checked, t = Date.now();
+  document.getElementById('sub').textContent = `One code per place, renewed every ${r.data.window_min} minutes (this page refreshes by itself). Fans with a quest to that place scan it with the phone camera; it works without signal.`;
+  box.innerHTML = r.data.zones.filter((z) => all || z.terminals).map((z) => `<section class="code ${z.terminals ? '' : 'none'}">
+    <h2>${esc(z.name)}</h2><img alt="Arrival code for ${esc(z.name)}" src="${esc(z.png)}?t=${t}">
+    <small>Valid until ${new Date(z.valid_until * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small>
+    ${z.terminals ? '' : '<small>No wristband point: tap quests cannot end here.</small>'}</section>`).join('');
+}
+document.getElementById('all').addEventListener('change', load);
+load();
+setInterval(load, 5 * 60 * 1000);
+</script>
+</body>
+</html>

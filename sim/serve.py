@@ -9,9 +9,6 @@ RUN_OK = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 ZONES = ["front", "back", "bar1", "bar2"]
 
 
-LAST_TRUTH = {}
-
-
 class Handler(SimpleHTTPRequestHandler):
     # Windows mimetypes can answer text/plain for .js, which breaks module loading: pin the types.
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".mjs": "text/javascript",
@@ -34,7 +31,6 @@ class Handler(SimpleHTTPRequestHandler):
             rd = os.path.join(DATA, run)
             body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
             if kind == "begin":
-                LAST_TRUTH[run] = -1
                 if os.path.isdir(rd):
                     shutil.rmtree(rd)
                 os.makedirs(os.path.join(rd, "frames"))
@@ -46,17 +42,16 @@ class Handler(SimpleHTTPRequestHandler):
                     f.write(body)
             elif kind == "truth":
                 t = json.loads(body)
-                if t["frame"] > LAST_TRUTH.get(run, -1):        # a retried post that was already written is ignored
-                    LAST_TRUTH[run] = t["frame"]
-                    zs = {z["name"]: z for z in t["zones"]}
-                    row = [str(t["frame"]), "%.4f" % t["time_s"], str(t["step"]), str(t["total"])]
-                    for z in ZONES:
-                        row += [str(zs[z]["count"]), str(zs[z]["visible"]), "%.4f" % zs[z]["per_m2"]]
-                    with open(os.path.join(rd, "truth.csv"), "a", newline="") as f:
-                        f.write(",".join(row) + "\n")
-                    people = [{"id": p[0], "zone": p[1], "feet": [p[2], p[3]], "head": [p[4], p[5]], "visible_px": p[6], "head_visible": p[7], "x": p[8], "y": p[9], "state": p[10], "role": p[11], "in_frame": p[12]} for p in t["people"]]
-                    with open(os.path.join(rd, "people.jsonl"), "a") as f:
-                        f.write(json.dumps({"frame": t["frame"], "time_s": t["time_s"], "people": people}, separators=(",", ":")) + "\n")
+                zs = {z["name"]: z for z in t["zones"]}
+                row = [str(t["frame"]), "%.4f" % t["time_s"], str(t["step"]), str(t["total"])]
+                for z in ZONES:
+                    row += [str(zs[z]["count"]), str(zs[z]["visible"]), "%.4f" % zs[z]["per_m2"]]
+                with open(os.path.join(rd, "truth.csv"), "a", newline="") as f:
+                    f.write(",".join(row) + "\n")
+                keys = ["id", "zone", "feet", "head", "visible_px", "head_visible", "x", "y", "state", "role", "in_frame"]
+                people = [{"id": p[0], "zone": p[1], "feet": [p[2], p[3]], "head": [p[4], p[5]], "visible_px": p[6], "head_visible": p[7], "x": p[8], "y": p[9], "state": p[10], "role": p[11], "in_frame": p[12]} for p in t["people"]]
+                with open(os.path.join(rd, "people.jsonl"), "a") as f:
+                    f.write(json.dumps({"frame": t["frame"], "time_s": t["time_s"], "people": people}, separators=(",", ":")) + "\n")
             elif kind == "file":
                 name = q.get("name", "")
                 if not re.match(r"^[A-Za-z0-9_.-]{1,60}$", name):

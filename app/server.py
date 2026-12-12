@@ -24,6 +24,9 @@ from typing import Any
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from app.phone_metrics import PhoneMetrics, clean_client_fields
+from app.net_routes import NetLayer, load_clips, settle_accept
+from app.hd_upload import HdUploads
+from app.arrive import Arrivals
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -198,7 +201,8 @@ def build_real_backend(speed: float | None):
 # --------------------------------------------------------------------------------------
 def create_app(backend=None, *, fake: bool = False, speed: float | None = None, use_camera: bool = True,
                start_loop: bool = True, tokens: tuple[str, str] | None = None, upload_dir: Path | None = None,
-               max_upload: int = MAX_UPLOAD, tracks_dir: Path | None = None, phone_test_dir: Path | None = None) -> FastAPI:
+               max_upload: int = MAX_UPLOAD, tracks_dir: Path | None = None, phone_test_dir: Path | None = None,
+               clip_proof_completes: bool | None = None, hd_max: int | None = None) -> FastAPI:
     if backend is None:
         if fake:
             from app.fake_state import FakeBackend
@@ -241,6 +245,9 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
     S = app.state
     S.backend, S.join_token, S.org_token = backend, join_token, org_token
     S.sessions, S.clips, S.camera, S.lock = sessions, clips, camera, lock
+    clips.update(load_clips(clips_json))            # clips survive a restart (sessions do not); see app/net_routes.py
+    net = NetLayer(lock)                            # idempotent actions, prioritized sends, heartbeats, safety message
+    S.net = net
     S.process_clip = process_clip
     S.pipeline = None
     # phone test mode (off unless phone_test_dir is given): see app/phone_metrics.py and CONTRACT "Phone test mode"
@@ -385,12 +392,13 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
         p["fans_joined"] = len(sessions)
         p["sponsors"] = [{"id": s["id"], "name": s["name"]} for s in backend.config.get("sponsors", [])]
         p["history"] = {z: list(h) for z, h in history.items()}
+        p["safety"] = net.safety_public()
         return p
 
     def fan_payload(sid: str) -> dict:
         p = backend.fan_payload(sessions[sid])
         p["clip"] = fan_clip(sid)
-        return p
+        return net.decorate(p)
 
     # ---- ticking and broadcasting ---------------------------------------------------------
     def do_tick() -> None:
@@ -411,8 +419,13 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
         except Exception:  # noqa: BLE001
             return False
 
-    async def broadcast() -> None:
-        if org_sockets:
+    async def broadcast(only: str | None = None) -> None:
+        """Organizer snapshot plus every fan's state (only: just that fan). All sends run at once, so a slow phone
+        delays nobody; a phone still busy with the last message skips this one (net.send). With the safety message on,
+        the phones go first."""
+        async def to_org():
+            if not org_sockets:
+                return
             def build():
                 with lock:
                     return json.dumps(org_payload())
@@ -420,19 +433,29 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
             dead = [w for w, ok in zip(list(org_sockets), await asyncio.gather(*[_send(w, text) for w in list(org_sockets)])) if not ok]
             for w in dead:
                 org_sockets.discard(w)
-        for sid in list(fan_sockets):
-            socks = list(fan_sockets[sid])
+
+        if not net.safety["on"]:
+            await to_org()
+        jobs = []
+        for sid in ([only] if only else list(fan_sockets)):
+            socks = list(fan_sockets.get(sid, ()))
             if not socks or sid not in sessions:
                 continue
             with lock:
                 p = fan_payload(sid)
                 stamp = stamp_probe(sid, p)
-                text = json.dumps(p)
-            oks = await asyncio.gather(*[_send(w, text) for w in socks])
-            commit_probe(stamp, sid, any(oks))
+                text, prio, full = net.fan_text(sid, p, stamped=bool(stamp))
+            jobs.append((sid, socks, stamp, full, [net.send(w, text, prio) for w in socks]))
+        results = await asyncio.gather(*[asyncio.gather(*j[4]) for j in jobs])
+        for (sid, socks, stamp, full, _), oks in zip(jobs, results):
+            commit_probe(stamp, sid, any(ok is True for ok in oks))
+            if full and not all(ok is True for ok in oks):
+                net.forget(sid)
             for w, ok in zip(socks, oks):
-                if not ok:
+                if ok is False:
                     fan_sockets[sid].discard(w)
+        if net.safety["on"]:
+            await to_org()
 
     S.broadcast = broadcast
 
@@ -778,25 +801,79 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
             return fan_payload(sid)
 
     @app.post("/api/fan/{sid}/accept/{qid}")
-    async def fan_accept(sid: str, qid: str):
+    async def fan_accept(sid: str, qid: str, request: Request):
         if not sid_ok(sid):
             return err(401, "bad_session")
-        with lock:
-            res = backend.accept(sessions[sid], qid)
+        with lock:   # Idempotency-Key (optional): a resend gets the first answer instead of a second try
+            res = net.idem.run(sid, request.headers.get("idempotency-key"),
+                               lambda: settle_accept(backend.accept(sessions[sid], qid), fan_payload(sid), qid))
         await push_fan_and_org(sid)
         return res if res.get("ok") else JSONResponse(res, status_code=409)
 
     @app.post("/api/fan/{sid}/complete/{qid}")
-    async def fan_complete(sid: str, qid: str):
+    async def fan_complete(sid: str, qid: str, request: Request):
         if not sid_ok(sid):
             return err(401, "bad_session")
         with lock:
-            res = backend.complete_tap(sessions[sid], qid)
+            res = net.idem.run(sid, request.headers.get("idempotency-key"), lambda: backend.complete_tap(sessions[sid], qid))
         await push_fan_and_org(sid)
         return res if res.get("ok") else JSONResponse(res, status_code=409)
 
     async def push_fan_and_org(sid: str) -> None:
+        await broadcast(only=sid)                   # the other phones get their update with the next tick
+
+    async def register_clip(clip_id: str, sid: str | None, fan: dict, qid: str, path: Path, fsize: int, duration: float,
+                            ctx_q: dict, recv_ms: float | None = None, playing_now: str | None = None,
+                            quest_hint: dict | None = None, rewarded: bool = True) -> None:
+        """A validated clip on disk: record it, tell the organizer screen, start the edit. Used by the upload route
+        below and by the full-quality upload links (app/hd_upload.py, which passes the quest as it was at proof time)."""
+        has_editor = S.process_clip is not process_clip
+        with lock:
+            qp = backend.organizer_payload()["quests"]
+            quest = next((q for q in qp["active"] + qp["closed"] if q["id"] == qid), {"id": qid})
+            quest = dict(quest_hint) if quest_hint else {**quest, **ctx_q}
+            clips[clip_id] = {"clip_id": clip_id, "sid": sid, "fan_id": fan["id"], "fan_name": fan["name"], "quest_id": qid,
+                              "film_type": quest.get("film_type"), "zone_id": (quest.get("dest") or {}).get("id") or quest.get("zone_id"),
+                              "set_id": quest.get("set_id"), "artist": None, "song": None, "confidence": None,
+                              "runner_up_ratio": None, "position_ambiguous": False, "scores": None, "poster_path": None,
+                              "render_s": None, "error": None, "checking": has_editor,
+                              "status": "received", "message": "Checking your clip..." if has_editor else "Clip received.",
+                              "path": str(path), "size": fsize, "duration": duration,
+                              "at": time.time(), "created": time.time(), "edit_path": None}
+            save_clips()
+        metrics.log("upload", sid, clip=clip_id[:6], bytes=fsize, duration_s=round(duration, 2), server_ms=recv_ms,
+                    soundcheck_track=playing_now)
+        await emit({"type": "clip_received", "clip_id": clip_id, "quest_id": qid, "fan": fan["name"]})
+
+        async def run_hook():
+            try:
+                if has_editor and not getattr(S.process_clip, "manages_status", False):
+                    mark_clip(clip_id, status="editing", checking=False, message="Making your edit...")
+                    await broadcast()
+                pool = getattr(S.process_clip, "executor", None)       # the clip pipeline has its own small pool
+                call = (S.process_clip, clip_id, str(path), quest, {k: fan[k] for k in ("id", "name", "tastes", "zone_id")})
+                res = await (asyncio.get_running_loop().run_in_executor(pool, *call) if pool else asyncio.to_thread(*call))
+                edit = res.get("edit_path") if isinstance(res, dict) else res
+                if edit:
+                    mark_clip(clip_id, status="ready", checking=False, message=(res.get("message") if isinstance(res, dict) else None) or "Your edit is ready.", edit_path=str(edit))
+                    c = clips.get(clip_id) or {}
+                    if metrics.enabled:
+                        metrics.log("edit_ready", sid, clip=clip_id[:6], secs=round(time.time() - c.get("at", time.time()), 2),
+                                    matched_track=track_stem_of_set(c.get("set_id")) if c.get("matched") else None,
+                                    confidence=c.get("confidence"), quest_set=quest.get("set_id"),
+                                    quest_track=track_stem_of_set(quest.get("set_id")))
+                    await emit({"type": "edit_ready", "clip_id": clip_id, "quest_id": qid, "artist": c.get("artist"), "song": c.get("song")})
+                elif has_editor:
+                    mark_clip(clip_id, status="received", checking=False, message="Clip received.")
+            except Exception as e:  # noqa: BLE001
+                metrics.log("edit_failed", sid, clip=clip_id[:6], secs=round(time.time() - (clips.get(clip_id) or {}).get("at", time.time()), 2))
+                mark_clip(clip_id, status="failed", checking=False, error=f"{type(e).__name__}: {e}"[:400],
+                          message="The edit could not be made." + (" Your reward still counts." if rewarded else ""))
+            await broadcast()
+        asyncio.create_task(run_hook())
         await broadcast()
+
+    S.register_clip = register_clip
 
     @app.post("/api/fan/{sid}/clip/{qid}")
     async def fan_clip_upload(sid: str, qid: str, request: Request):
@@ -900,51 +977,7 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
         if not res.get("ok"):
             path.unlink(missing_ok=True)
             return JSONResponse(res, status_code=409)
-        has_editor = S.process_clip is not process_clip
-        with lock:
-            qp = backend.organizer_payload()["quests"]
-            quest = next((q for q in qp["active"] + qp["closed"] if q["id"] == qid), {"id": qid})
-            quest = {**quest, **ctx_q}
-            clips[clip_id] = {"clip_id": clip_id, "sid": sid, "fan_id": fan["id"], "fan_name": fan["name"], "quest_id": qid,
-                              "film_type": quest.get("film_type"), "zone_id": (quest.get("dest") or {}).get("id") or quest.get("zone_id"),
-                              "set_id": quest.get("set_id"), "artist": None, "song": None, "confidence": None,
-                              "runner_up_ratio": None, "position_ambiguous": False, "scores": None, "poster_path": None,
-                              "render_s": None, "error": None, "checking": has_editor,
-                              "status": "received", "message": "Checking your clip..." if has_editor else "Clip received.",
-                              "path": str(path), "size": fsize, "duration": probe["duration"],
-                              "at": time.time(), "created": time.time(), "edit_path": None}
-            save_clips()
-        metrics.log("upload", sid, clip=clip_id[:6], bytes=fsize, duration_s=round(probe["duration"], 2), server_ms=recv_ms,
-                    soundcheck_track=playing_now)
-        await emit({"type": "clip_received", "clip_id": clip_id, "quest_id": qid, "fan": fan["name"]})
-
-        async def run_hook():
-            try:
-                if has_editor and not getattr(S.process_clip, "manages_status", False):
-                    mark_clip(clip_id, status="editing", checking=False, message="Making your edit...")
-                    await broadcast()
-                pool = getattr(S.process_clip, "executor", None)       # the clip pipeline has its own small pool
-                call = (S.process_clip, clip_id, str(path), quest, {k: fan[k] for k in ("id", "name", "tastes", "zone_id")})
-                res = await (asyncio.get_running_loop().run_in_executor(pool, *call) if pool else asyncio.to_thread(*call))
-                edit = res.get("edit_path") if isinstance(res, dict) else res
-                if edit:
-                    mark_clip(clip_id, status="ready", checking=False, message=(res.get("message") if isinstance(res, dict) else None) or "Your edit is ready.", edit_path=str(edit))
-                    c = clips.get(clip_id) or {}
-                    if metrics.enabled:
-                        metrics.log("edit_ready", sid, clip=clip_id[:6], secs=round(time.time() - c.get("at", time.time()), 2),
-                                    matched_track=track_stem_of_set(c.get("set_id")) if c.get("matched") else None,
-                                    confidence=c.get("confidence"), quest_set=quest.get("set_id"),
-                                    quest_track=track_stem_of_set(quest.get("set_id")))
-                    await emit({"type": "edit_ready", "clip_id": clip_id, "quest_id": qid, "artist": c.get("artist"), "song": c.get("song")})
-                elif has_editor:
-                    mark_clip(clip_id, status="received", checking=False, message="Clip received.")
-            except Exception as e:  # noqa: BLE001
-                metrics.log("edit_failed", sid, clip=clip_id[:6], secs=round(time.time() - (clips.get(clip_id) or {}).get("at", time.time()), 2))
-                mark_clip(clip_id, status="failed", checking=False, error=f"{type(e).__name__}: {e}"[:400],
-                          message="The edit could not be made. Your reward still counts.")
-            await broadcast()
-        asyncio.create_task(run_hook())
-        await broadcast()
+        await register_clip(clip_id, sid, fan, qid, path, fsize, probe["duration"], ctx_q, recv_ms, playing_now)
         return {"ok": True, "clip_id": clip_id, "duration": probe["duration"]}
 
     @app.get("/api/fan/{sid}/edit/{clip_id}")
@@ -970,7 +1003,7 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
         with lock:
             p = fan_payload(sid)
             stamp = stamp_probe(sid, p)
-            text = json.dumps(p)
+            text = net.fan_text(sid, p, stamped=bool(stamp), force=True)[0]
         try:
             await ws.send_text(text)
         except Exception:  # noqa: BLE001
@@ -992,6 +1025,21 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
             fan_sockets[sid].discard(ws)
             metrics.log("ws_close", sid, n=conn_n, dur_s=round(time.monotonic() - opened, 1), code=code)
 
+    net.install(app, org_ok=org_ok, deny=deny_org, broadcast=broadcast, fan_sockets=fan_sockets)
+    # full-quality clips after the fact: proof at the festival, upload later through a personal link (app/hd_upload.py)
+    hd = HdUploads(lock=lock, uploads=uploads, state_path=clips_json.parent / "hd_pending.json",
+                   hd_max=hd_max or int(os.environ.get("HD_MAX_MB") or 500) * 1024 * 1024, max_seconds=MAX_CLIP_SECONDS,
+                   proof_completes=(os.environ.get("CLIP_PROOF_COMPLETES") == "1") if clip_proof_completes is None else clip_proof_completes,
+                   until=os.environ.get("HD_UPLOAD_UNTIL"), tz=os.environ.get("HD_UPLOAD_TZ"))
+    hd.install(app, sessions=sessions, clips=clips, backend=backend, fan_payload=fan_payload, idem=net.idem,
+               probe=lambda path: probe_video(path), register=register_clip, broadcast=broadcast, metrics=metrics, err_fn=err)
+    S.hd = hd
+    # signed QR codes at the destinations: arrival proof that works offline (app/arrive.py)
+    arrivals = Arrivals(org_token)
+    arrivals.install(app, lock=lock, sessions=sessions, backend=backend, fan_payload=fan_payload, idem=net.idem, org_ok=org_ok,
+                     deny=deny_org, err=err, broadcast=broadcast, public_base=public_base, qr_png=make_qr_png,
+                     keep_token=keep_token, metrics=metrics)
+    S.arrivals = arrivals
     return app
 
 

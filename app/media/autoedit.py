@@ -20,6 +20,7 @@ No track: the clip's own audio is kept; shots start on the clip's own audio onse
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import time
@@ -191,10 +192,16 @@ def _have_nvenc() -> bool:
     return _nvenc_ok
 
 
+# The edit is the fan's preview over mobile data: about 4 MB for 15 s (EDIT_MAX_KBPS caps the video, default 2000 kbps,
+# plus 160 kbps audio). The full-quality original stays on the server and is downloaded through the fan's upload link.
+EDIT_MAX_KBPS = int(os.environ.get("EDIT_MAX_KBPS") or 2000)
+
+
 def _vcodec(nvenc: bool):
+    cap = ["-maxrate", f"{EDIT_MAX_KBPS}k", "-bufsize", f"{EDIT_MAX_KBPS * 2}k"]
     if nvenc:
-        return ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "24", "-b:v", "10M", "-maxrate", "14M"]
-    return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21"]
+        return ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "24", "-b:v", f"{int(EDIT_MAX_KBPS * 0.85)}k", *cap]
+    return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21", *cap]
 
 
 def _shot_filter(zoom, hdr):

@@ -88,6 +88,8 @@ CLIENT_FIELDS: dict[str, dict] = {
     "join_client": {"ready_ms": (float, 0, 600_000), "join_ms": (float, 0, 600_000), "total_ms": (float, 0, 1_200_000)},
     "upload_client": {"clip": (str,), "client_ms": (float, 0, 3_600_000), "ok": (bool,)},
     "edit_play": {"state": ("playing", "error"), "code": (float, 0, 10)},
+    # sent when the link comes back after a drop (net.js): how long it was gone, how many queued actions went out after
+    "net": {"state": ("offline", "weak", "online"), "offline_ms": (float, 0, 86_400_000), "replayed": (float, 0, 100)},
 }
 
 

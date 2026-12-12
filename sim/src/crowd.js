@@ -1,13 +1,14 @@
 // Crowd simulation: agents, zones, steering. Fixed time step, seeded, deterministic. No three.js imports.
 // Ground coordinates are the Blender ones (x right, y towards the stage), metres.
-import { buildSite, siteDef } from './site.js';
+import { buildSite, SIDE_RECTS, BACK_POLY, STAGE } from './site.js';
 
 export const DT = 1 / 30;
 export const ZONE = { SIDE: 0, FRONT: 1, BACK: 2, BAR1: 3, BAR2: 4 };
 export const ZONE_NAMES = ['side', 'front', 'back', 'bar1', 'bar2'];
 export const MODE = { SETTLED: 0, MOVING: 1, WANDER: 2, EXITING: 3 };
 const CAP = 4800, MAXWP = 7;
-const CELL = 0.5, CC = 2.0;   // neighbour grid and collider grid cell sizes; the grids span the site's area (site.js), set per instance in _alloc
+const BX0 = -64, BY0 = -52, CELL = 0.5, GW = Math.ceil(112 / CELL), GH = Math.ceil(70 / CELL);   // x -64..48, y -52..18
+const CX0 = -64, CY0 = -52, CC = 2.0, CGW = 56, CGH = 35;                                          // collider grid
 
 export function mulberry32(seed) {
   let a = seed >>> 0;
@@ -43,11 +44,7 @@ function ptSeg(px, py, ax, ay, bx, by) {
 
 export class Crowd {
   constructor(opts = {}) {
-    this.siteName = opts.site ?? 'default';   // 'default' or 'beachplease' (site.js)
-    this.params = { front: 560, back: 470, total: 1400, barFill: 14, clump: 0.6, energy: 0.5, penW: 16, penD: 13, transferTime: 6, rush: 1,
-      barFill1: -1, barFill2: -1, serviceMin: 6, serviceMax: 14, legacyRules: 0 };   // legacyRules 1: the queue and steering rules of captures made before 12 Dec (_assignHome, _queues, _move)   // per-bar queue targets (-1: follow barFill); seconds to serve one person
-    this.onServed = null;   // optional callback (i, queueIndex) when the person at the front of a bar queue has been served (sensors.js)
-    Object.assign(this.params, siteDef(this.siteName).defaults);   // a site may start with its own sliders (empty for the default site)
+    this.params = { front: 560, back: 470, total: 1400, barFill: 14, clump: 0.6, energy: 0.5, penW: 16, penD: 13, transferTime: 6, rush: 1 };
     this.seed = opts.seed ?? 7;
     this.stepCount = 0;
     this.time = 0;
@@ -58,10 +55,6 @@ export class Crowd {
   }
 
   _alloc() {
-    const A = siteDef(this.siteName).area;
-    this.bx0 = A[0]; this.by0 = A[1]; this.gw = Math.ceil((A[2] - A[0]) / CELL); this.gh = Math.ceil((A[3] - A[1]) / CELL);   // neighbour grid
-    this.cx0 = A[0]; this.cy0 = A[1]; this.cgw = Math.ceil((A[2] - A[0]) / CC); this.cgh = Math.ceil((A[3] - A[1]) / CC);        // collider grid
-    const GW = this.gw, GH = this.gh;
     const F = (n = CAP) => new Float64Array(n), I8 = () => new Int8Array(CAP);
     this.x = F(); this.y = F(); this.vx = F(); this.vy = F(); this.hx = F(); this.hy = F();
     this.v0 = F(); this.rad = F(); this.timer = F(); this.delay = F(); this.prop = F(); this.heading = F(); this.ftgt = F(); this.gid = new Int32Array(CAP);
@@ -73,8 +66,6 @@ export class Crowd {
     this.head = new Int32Array(GW * GH);
     this.ncount = new Int32Array(GW * GH + 1); this.nitems = new Int32Array(CAP);
     this.nvx = F(); this.nvy = F();
-    this.stuck = F();   // seconds a walking person has not moved while the straight way to their goal is blocked
-    this.qid = new Int16Array(CAP);   // quest this person was last offered (-1: none); see quest()
     this.cgrid = null;
   }
 
@@ -86,7 +77,6 @@ export class Crowd {
     this.stepCount = 0; this.time = 0; this.pending = []; this.history = [];
     this.alive.fill(0); this.head.fill(-1); this.hi = 0; this.freeList = []; this.nextUid = 1;
     this.cnt = [0, 0, 0, 0, 0]; this.acc = 0; this.moveBudget = 0; this.flowRate = 0;
-    this.quests = []; this.qdelta = [0, 0, 0, 0, 0]; this.qid.fill(-1);
     this._site(this.params.penW, this.params.penD);
     this._fields();
     this._normaliseTargets();
@@ -94,14 +84,13 @@ export class Crowd {
   }
 
   _site(w, d) {
-    this.site = buildSite(w, d, this.siteName);
+    this.site = buildSite(w, d);
     const s = this.site;
     this.params.penW = s.penW; this.params.penD = s.penD;
     this.zonePolys = [null, s.pen, s.back, s.queues[0].poly, s.queues[1].poly];
     this.zoneArea = this.zonePolys.map(p => (p ? polyArea(p) : 0));
     this.qOwner = s.queues.map(q => new Int32Array(q.slots.length).fill(-1));
     // collider grid
-    const CX0 = this.cx0, CY0 = this.cy0, CGW = this.cgw, CGH = this.cgh;
     this.cgrid = Array.from({ length: CGW * CGH }, () => []);
     const add = (kind, idx, x0, y0, x1, y1) => {
       const i0 = Math.max(0, Math.floor((x0 - 0.7 - CX0) / CC)), i1 = Math.min(CGW - 1, Math.floor((x1 + 0.7 - CX0) / CC));
@@ -143,24 +132,20 @@ export class Crowd {
       return b;
     };
     const s = this.site;
-    const bb = s.backBox, sa = s.sitArea;
-    this.blobs = [null, blobs(-s.penW / 2, s.pen[0][1], s.penW / 2, -1, s.blobCount[0], true), blobs(bb[0], bb[1], bb[2], bb[3], s.blobCount[1], true), null, null];
+    this.blobs = [null, blobs(-s.penW / 2, s.pen[0][1], s.penW / 2, -1, 26, true), blobs(-16, -34, 16, -14, 34, true), null, null];
     this.sitBlobs = [];
-    for (let i = 0; i < 8; i++) this.sitBlobs.push({ x: sa[0] + (sa[2] - sa[0]) * r(), y: sa[1] + (sa[3] - sa[1]) * r(), s: 1.4 + 1.0 * r() });
+    for (let i = 0; i < 8; i++) this.sitBlobs.push({ x: -13 + 26 * r(), y: -32.5 + 11 * r(), s: 1.4 + 1.0 * r() });
   }
 
   _normaliseTargets() {
     const p = this.params, s = this.site;
-    p.front = Math.max(0, Math.min(s.limits.front, Math.round(p.front)));
-    p.back = Math.max(0, Math.min(s.limits.back, Math.round(p.back)));
+    p.front = Math.max(0, Math.min(1200, Math.round(p.front)));
+    p.back = Math.max(0, Math.min(1200, Math.round(p.back)));
     const capQ = s.queues.map(q => q.slots.length);
-    const bf = [p.barFill1 >= 0 ? p.barFill1 : p.barFill, p.barFill2 >= 0 ? p.barFill2 : p.barFill];
-    // qdelta: people quests have moved (source -1, destination +1), on top of the slider targets, so the dispatcher keeps them where they went
-    const qd = this.qdelta || [0, 0, 0, 0, 0];
-    this.tgt = [0, Math.max(0, p.front + qd[1]), Math.max(0, p.back + qd[2]), Math.min(capQ[0], Math.max(0, Math.round(bf[0]) + qd[3])), Math.min(capQ[1], Math.max(0, Math.round(bf[1]) + qd[4]))];
+    this.tgt = [0, p.front, p.back, Math.min(capQ[0], Math.round(p.barFill)), Math.min(capQ[1], Math.round(p.barFill))];
     const used = this.tgt[1] + this.tgt[2] + this.tgt[3] + this.tgt[4];
     p.total = Math.max(Math.round(p.total), used + 14);   // 8 stewards and 6 performers are always on site
-    if (p.total > s.limits.total) p.total = s.limits.total;
+    if (p.total > CAP - 200) p.total = CAP - 200;
     this.tgt[0] = Math.max(0, p.total - used);
   }
 
@@ -171,10 +156,10 @@ export class Crowd {
   }
 
   _blockedPoint(x, y, m) {
-    const gi = Math.floor((x - this.cx0) / CC), gj = Math.floor((y - this.cy0) / CC);
-    if (gi < 0 || gj < 0 || gi >= this.cgw || gj >= this.cgh) return false;
+    const gi = Math.floor((x - CX0) / CC), gj = Math.floor((y - CY0) / CC);
+    if (gi < 0 || gj < 0 || gi >= CGW || gj >= CGH) return false;
     const s = this.site;
-    for (const [k, idx] of this.cgrid[gj * this.cgw + gi]) {
+    for (const [k, idx] of this.cgrid[gj * CGW + gi]) {
       if (k === 0) { const p = s.pieces[idx]; if (ptSeg(x, y, p[0], p[1], p[2], p[3]) < m + 0.05) return true; }
       else if (k === 1) { const r = s.rects[idx]; if (x > r[0] - m && x < r[2] + m && y > r[1] - m && y < r[3] + m) return true; }
       else { const c = s.circles[idx]; if (Math.hypot(x - c[0], y - c[1]) < c[2] + m) return true; }
@@ -185,9 +170,7 @@ export class Crowd {
   segBlocked(ax, ay, bx, by, m = 0.2) {
     const s = this.site;
     for (const p of s.pieces) if (segSegDist(ax, ay, bx, by, p[0], p[1], p[2], p[3]) < m) return true;
-    const sx0 = Math.min(ax, bx), sx1 = Math.max(ax, bx), sy0 = Math.min(ay, by), sy1 = Math.max(ay, by);
     for (const r of s.rects) {   // segment vs expanded rect (sampled, fine at this scale)
-      if (sx1 <= r[0] - m || sx0 >= r[2] + m || sy1 <= r[1] - m || sy0 >= r[3] + m) continue;   // no sample can fall inside: skip (same result, much faster on a big site)
       const L = Math.hypot(bx - ax, by - ay), k = Math.max(2, Math.ceil(L / 0.4));
       for (let i = 0; i <= k; i++) { const x = ax + (bx - ax) * i / k, y = ay + (by - ay) * i / k; if (x > r[0] - m && x < r[2] + m && y > r[1] - m && y < r[3] + m) return true; }
     }
@@ -201,8 +184,8 @@ export class Crowd {
 
   // ------------------------------------------------------------------ homes
   _cellOf(x, y) {
-    const i = Math.floor((x - this.bx0) / CELL), j = Math.floor((y - this.by0) / CELL);
-    return (i < 0 || j < 0 || i >= this.gw || j >= this.gh) ? -1 : j * this.gw + i;
+    const i = Math.floor((x - BX0) / CELL), j = Math.floor((y - BY0) / CELL);
+    return (i < 0 || j < 0 || i >= GW || j >= GH) ? -1 : j * GW + i;
   }
   _insertHome(i) { const c = this._cellOf(this.hx[i], this.hy[i]); this.hcell[i] = c; if (c < 0) return; this.hnext[i] = this.head[c]; this.head[c] = i; }
   _removeHome(i) {
@@ -212,7 +195,7 @@ export class Crowd {
     this.hcell[i] = -1;
   }
   _nearestHomeDist(x, y, cap) {
-    const GW = this.gw, GH = this.gh, ci = Math.floor((x - this.bx0) / CELL), cj = Math.floor((y - this.by0) / CELL), r = Math.ceil(cap / CELL);
+    const ci = Math.floor((x - BX0) / CELL), cj = Math.floor((y - BY0) / CELL), r = Math.ceil(cap / CELL);
     let best = cap * cap;
     for (let j = Math.max(0, cj - r); j <= Math.min(GH - 1, cj + r); j++) for (let i = Math.max(0, ci - r); i <= Math.min(GW - 1, ci + r); i++) {
       for (let k = this.head[j * GW + i]; k >= 0; k = this.hnext[k]) { const dx = this.hx[k] - x, dy = this.hy[k] - y, d = dx * dx + dy * dy; if (d < best) best = d; }
@@ -229,9 +212,9 @@ export class Crowd {
       return w * ((1 - c) + c * (0.25 + 1.3 * Math.min(1, fld)));
     }
     if (z === ZONE.BACK) {
-      const b = s.backBox, f = (b[3] - y) / s.backH;
+      const f = (-14 - y) / 20;
       let w = 0.7 + 0.8 * (1 - f);
-      if (s.backFenced) { const edge = Math.min(x - b[0], b[2] - x, y - b[1]); if (edge < 1.1) w += 1.0 * c; }   // rows along the barriers
+      const edge = Math.min(x + 16, 16 - x, y + 34); if (edge < 1.1) w += 1.0 * c;   // rows along the barriers
       let fld = 0; for (const b of this.blobs[2]) { const d2 = (x - b.x) ** 2 + (y - b.y) ** 2; fld += b.w * Math.exp(-d2 / (2 * b.s * b.s)); }
       return w * ((1 - c) + c * (0.04 + 1.9 * Math.min(1, fld)));
     }
@@ -242,13 +225,12 @@ export class Crowd {
     const s = this.site, rnd = this.rnd;
     let x0, y0, x1, y1;
     if (z === ZONE.FRONT) { x0 = -s.penW / 2 + 0.3; x1 = s.penW / 2 - 0.3; y0 = s.pen[0][1] + 0.3; y1 = -1.3; }
-    else if (z === ZONE.BACK) { x0 = s.backSample[0]; x1 = s.backSample[2]; y0 = s.backSample[1]; y1 = s.backSample[3]; }
+    else if (z === ZONE.BACK) { x0 = -15.6; x1 = 15.6; y0 = -33.6; y1 = -14.5; }
     else {
       // side: pick a rect by area
-      const SR = s.sideRects;
-      let tot = 0; for (const r of SR) tot += (r[2] - r[0]) * (r[3] - r[1]);
-      let u = rnd() * tot, k = 0; for (; k < SR.length - 1; k++) { const a = (SR[k][2] - SR[k][0]) * (SR[k][3] - SR[k][1]); if (u < a) break; u -= a; }
-      const r = SR[k];
+      let tot = 0; for (const r of SIDE_RECTS) tot += (r[2] - r[0]) * (r[3] - r[1]);
+      let u = rnd() * tot, k = 0; for (; k < SIDE_RECTS.length - 1; k++) { const a = (SIDE_RECTS[k][2] - SIDE_RECTS[k][0]) * (SIDE_RECTS[k][3] - SIDE_RECTS[k][1]); if (u < a) break; u -= a; }
+      const r = SIDE_RECTS[k];
       for (let t = 0; t < 40; t++) {
         const x = r[0] + (r[2] - r[0]) * rnd(), y = r[1] + (r[3] - r[1]) * rnd();
         if (this._blockedPoint(x, y, 0.3) || this._insideSideForbidden(x, y) || this._nearQueue(x, y)) continue;
@@ -281,15 +263,10 @@ export class Crowd {
     const s = this.site;
     this._removeHome(i);
     if (z === ZONE.BAR1 || z === ZONE.BAR2) {
-      // join at the back of the line (behind the last person), never in a gap at the front: until 12 Dec a newcomer took the
-      // first free slot, so when the front slot was free for one step after a service, someone from across the site could
-      // take it and the whole queue waited while they walked there (gaps of 1 to 3 minutes with no service)
-      const qi = z - 3, own = this.qOwner[qi]; let last = -1;
-      for (let m = own.length - 1; m >= 0; m--) if (own[m] >= 0) { last = m; break; }
-      let k = this.params.legacyRules ? own.length : last + 1;
-      if (k >= own.length) { k = 0; while (k < own.length && own[k] >= 0) k++; if (k >= own.length) k = own.length - 1; }
+      const qi = z - 3, own = this.qOwner[qi]; let k = 0; while (k < own.length && own[k] >= 0) k++;
+      if (k >= own.length) k = own.length - 1;
       own[k] = i; this.qslot[i] = k; this.hx[i] = s.queues[qi].slots[k][0]; this.hy[i] = s.queues[qi].slots[k][1];
-      this.sit[i] = 0; this.timer[i] = this.params.serviceMin + (this.params.serviceMax - this.params.serviceMin) * this.rnd();
+      this.sit[i] = 0; this.timer[i] = 6 + 8 * this.rnd();
       return;
     }
     this.qslot[i] = -1;
@@ -314,7 +291,7 @@ export class Crowd {
     if (z === ZONE.BAR1 || z === ZONE.BAR2 || this.steward[i]) return;
     if (r() > (z === ZONE.SIDE ? 0.55 : 0.34)) return;
     const hx = this.hx[i], hy = this.hy[i], want = 1 + Math.floor(r() * 4);   // 1 to 4 partners
-    const GW = this.gw, GH = this.gh, ci = Math.floor((hx - this.bx0) / CELL), cj = Math.floor((hy - this.by0) / CELL), R = Math.ceil(2.2 / CELL);
+    const ci = Math.floor((hx - BX0) / CELL), cj = Math.floor((hy - BY0) / CELL), R = Math.ceil(2.2 / CELL);
     const cand = [];
     for (let j = Math.max(0, cj - R); j <= Math.min(GH - 1, cj + R); j++) for (let k = Math.max(0, ci - R); k <= Math.min(GW - 1, ci + R); k++) {
       for (let m = this.head[j * GW + k]; m >= 0; m = this.hnext[m]) {
@@ -348,7 +325,7 @@ export class Crowd {
     this.alive[i] = 1; this.uid[i] = this.nextUid++; this.zone[i] = z; this.cnt[z]++;
     this.x[i] = x; this.y[i] = y; this.px[i] = x; this.py[i] = y; this.steward[i] = 0; this.elev[i] = 0; this.vx[i] = 0; this.vy[i] = 0;
     this.v0[i] = 1.05 + 0.4 * r(); this.rad[i] = 0.2 + 0.04 * r(); this.prop[i] = r(); this.timer[i] = 0; this.delay[i] = 0;
-    this.mode[i] = MODE.SETTLED; this.aux2[i] = 0; this.heading[i] = Math.PI / 2; this.ftgt[i] = Math.PI / 2; this.gid[i] = -1; this.wpn[i] = 0; this.wpi[i] = 0; this.sit[i] = 0; this.qslot[i] = -1; this.hcell[i] = -1; this.speed[i] = 0; this.stuck[i] = 0; this.qid[i] = -1;
+    this.mode[i] = MODE.SETTLED; this.aux2[i] = 0; this.heading[i] = Math.PI / 2; this.ftgt[i] = Math.PI / 2; this.gid[i] = -1; this.wpn[i] = 0; this.wpi[i] = 0; this.sit[i] = 0; this.qslot[i] = -1; this.hcell[i] = -1; this.speed[i] = 0;
     return i;
   }
   _kill(i) {
@@ -370,9 +347,9 @@ export class Crowd {
       const i = this._spawn(spots[k][0], spots[k][1], 0); if (i < 0) break;
       this.steward[i] = 1; this.hx[i] = spots[k][0]; this.hy[i] = spots[k][1]; this._insertHome(i); this.heading[i] = spots[k][2];
     }
-    for (const [px, py] of s.performers) {
+    for (const [px, py] of [[-5, 3.6], [-2.2, 4.6], [3.3, 4.3], [-4.6, 6.2], [5.8, 3.4], [0.2, 3.0]]) {
       const i = this._spawn(px, py, 0); if (i < 0) break;
-      this.steward[i] = 2; this.elev[i] = s.performerElev; this.hx[i] = px; this.hy[i] = py; this.heading[i] = -Math.PI / 2; this.mode[i] = MODE.SETTLED;
+      this.steward[i] = 2; this.elev[i] = 1.5; this.hx[i] = px; this.hy[i] = py; this.heading[i] = -Math.PI / 2; this.mode[i] = MODE.SETTLED;
     }
     for (let k = this.cnt[0]; k < this.tgt[0]; k++) {
       const i = this._spawn(0, 0, 0); if (i < 0) break;
@@ -389,10 +366,7 @@ export class Crowd {
     add(-(hw + 1.3), yb + 1.0); add(hw + 1.3, yb + 1.0); add(-(hw + 1.2), g.gy - g.gh - 1.0); add(hw + 1.2, g.gy + g.gh + 0.9);
     return out;
   }
-  _queueHeading(z) {   // people in a line face its counter; a line may name two headings and draw one per person
-    const q = this.site.queues[z - 3];
-    return q.faces ? (this.rnd() < 0.5 ? q.faces[0] : q.faces[1]) : q.face;
-  }
+  _queueHeading(z) { return z === ZONE.BAR1 ? 0 : (this.rnd() < 0.5 ? 0 : -Math.PI / 2); }
 
   // ------------------------------------------------------------------ routing
   _route(i, dest) {
@@ -472,7 +446,7 @@ export class Crowd {
     const n = Math.round(this.cnt[ZONE.BACK] * share);
     this.set({ front: this.params.front + n, back: this.params.back - n });
   }
-  disperse(share = 0.5) {   // a share of the pen goes to the bar queues (as many as fit), the rest to the sides; a bar with its own barFill1/2 keeps it
+  disperse(share = 0.5) {   // a share of the pen goes to the bar queues (as many as fit), the rest to the sides
     const n = Math.round(this.cnt[ZONE.FRONT] * share);
     this.set({ front: this.params.front - n, barFill: Math.max(this.params.barFill, Math.min(60, Math.ceil(n / 2))) });
   }
@@ -514,16 +488,16 @@ export class Crowd {
       if (src < 0 && dst < 0) { this.moveBudget = 0; break; }
       this.moveBudget -= 1;
       if (src < 0) {   // spawn at the entrance
-        const sp = this.site.spawn, i = this._spawn(sp.x + (this.rnd() - 0.5) * sp.jx, sp.y - this.rnd() * sp.jy, dst); if (i < 0) break;
+        const i = this._spawn((this.rnd() - 0.5) * 4, -46.5 - this.rnd() * 1.5, dst); if (i < 0) break;
         this._retarget(i, dst, this.rnd() * 0.5);
         continue;
       }
       // choose the settled agent in src closest to the destination
-      let anchor; const an = this.site.anchors;
-      if (dst === ZONE.FRONT) anchor = [0, -1 - this.site.penD / 2]; else if (dst === ZONE.BACK) anchor = an.back;
-      else if (dst === ZONE.BAR1) anchor = an.bar1; else if (dst === ZONE.BAR2) anchor = an.bar2;
-      else if (dst >= 0) anchor = an.side; else anchor = an.out;
-      if (dst === ZONE.SIDE || dst < 0) { anchor = src === ZONE.FRONT ? [(this.rnd() < 0.5 ? -1 : 1) * an.sideFromFront[0], an.sideFromFront[1]] : src === ZONE.BACK ? [(this.rnd() < 0.5 ? -1 : 1) * an.sideFromBack[0], an.sideFromBack[1]] : an.sideFromOther; }
+      let anchor;
+      if (dst === ZONE.FRONT) anchor = [0, -1 - this.site.penD / 2]; else if (dst === ZONE.BACK) anchor = [0, -20];
+      else if (dst === ZONE.BAR1) anchor = [14, -6]; else if (dst === ZONE.BAR2) anchor = [18, -19];
+      else if (dst >= 0) anchor = [0, -38]; else anchor = [0, -46];
+      if (dst === ZONE.SIDE || dst < 0) { anchor = src === ZONE.FRONT ? [(this.rnd() < 0.5 ? -1 : 1) * 14, -10] : src === ZONE.BACK ? [(this.rnd() < 0.5 ? -1 : 1) * 18, -24] : [0, -46]; }
       let bi = -1, bs = 1e18;
       for (let i = 0; i < this.hi; i++) {
         if (!this.alive[i] || this.steward[i] || this.zone[i] !== src || (this.mode[i] !== MODE.SETTLED && this.mode[i] !== MODE.WANDER)) continue;
@@ -544,14 +518,9 @@ export class Crowd {
     // apply queued control changes at the step boundary
     if (this.pending.length) {
       const list = this.pending; this.pending = [];
-      for (const c of list) {
-        if (c.quest) { this.history.push({ step: this.stepCount, quest: c.quest }); this._startQuest(c.quest); }
-        else if (c.questCmd) { this.history.push({ step: this.stepCount, questCmd: c.questCmd }); this._questCmd(c.questCmd); }
-        else { this.history.push({ step: this.stepCount, params: c.params }); this._apply(c.params); }
-      }
+      for (const c of list) { this.history.push({ step: this.stepCount, params: c.params }); this._apply(c.params); }
     }
     // despawn surplus / spawn deficits happen through _dispatch: surplus counts as excess in a zone with no deficit
-    if (this.quests.length) this._questStep();
     this._dispatchExit();
     this._dispatch();
     this._queues();
@@ -566,37 +535,27 @@ export class Crowd {
   }
 
   _queues() {
-    const s = this.site, legacy = this.params.legacyRules;
+    const s = this.site;
     for (let qi = 0; qi < 2; qi++) {
       const own = this.qOwner[qi], slots = s.queues[qi].slots;
-      const serve = () => {
-        const f = own[0];
-        if (f >= 0 && this.mode[f] === MODE.SETTLED) {
-          this.timer[f] -= DT;
-          if (this.timer[f] <= 0 && this.cnt[qi + 3] > 0) { if (this.onServed) this.onServed(f, qi); if (this.qid[f] >= 0) this._questServed(f, qi + 3); this.sendTo(f, ZONE.SIDE, 0.1); }
-        }
-      };
-      // serve first, then move the line up in the same step, so the free slot is at the back before anyone new joins
-      // (until 12 Dec the front slot stayed free for one step, and with a full queue a newcomer was put in it)
-      if (!legacy) serve();
       for (let k = 1; k < own.length; k++) {
         if (own[k] >= 0 && own[k - 1] < 0) {
           const i = own[k]; own[k - 1] = i; own[k] = -1; this.qslot[i] = k - 1; this.hx[i] = slots[k - 1][0]; this.hy[i] = slots[k - 1][1];
           if (this.mode[i] === MODE.SETTLED) { this.mode[i] = MODE.MOVING; this.wpn[i] = 0; this.v0[i] = 0.9; }
-          // someone still walking to the line gets a new route to the new slot: until 12 Dec they kept the old one, and a
-          // straight last leg from the pen could run into a barrier and stall the bar for good (legacyRules keeps the old rule)
-          else if (this.mode[i] === MODE.MOVING && !legacy && this.segBlocked(this.x[i], this.y[i], this.hx[i], this.hy[i], 0.18)) this._route(i, qi + 3);
           this.delay[i] = Math.max(this.delay[i], 0.2 * this.rnd());
         }
       }
-      if (legacy) serve();
+      const f = own[0];
+      if (f >= 0 && this.mode[f] === MODE.SETTLED) {
+        this.timer[f] -= DT;
+        if (this.timer[f] <= 0 && this.cnt[qi + 3] > 0) this.sendTo(f, ZONE.SIDE, 0.1);
+      }
     }
   }
 
   _gridBuild() {
     const nc = this.ncount; nc.fill(0);
     for (let i = 0; i < this.hi; i++) { if (!this.alive[i]) continue; const c = this._cellOf(this.x[i], this.y[i]); nc[(c < 0 ? 0 : c) + 1]++; }
-    const GW = this.gw, GH = this.gh;
     for (let c = 0; c < GW * GH; c++) nc[c + 1] += nc[c];
     const fill = this._fill || (this._fill = new Int32Array(GW * GH));
     fill.fill(0);
@@ -606,7 +565,7 @@ export class Crowd {
   _move() {
     this._gridBuild();
     const nc = this.ncount, ni = this.nitems, x = this.x, y = this.y, vx = this.vx, vy = this.vy;
-    const kv = 1 - Math.exp(-DT / 0.28), GW = this.gw, GH = this.gh, ST = this.site;
+    const kv = 1 - Math.exp(-DT / 0.28);
     for (let i = 0; i < this.hi; i++) {
       if (!this.alive[i]) continue;
       if (this.steward[i] === 2) { this.nvx[i] = this.nvy[i] = 0; continue; }
@@ -625,7 +584,7 @@ export class Crowd {
       } else {   // MOVING or EXITING
         let tx, ty, last = false;
         if (this.wpi[i] < this.wpn[i]) { tx = this.wpx[i * MAXWP + this.wpi[i]]; ty = this.wpy[i * MAXWP + this.wpi[i]]; }
-        else if (mode === MODE.EXITING) { tx = ST.exit[0]; ty = ST.exit[1]; last = true; }
+        else if (mode === MODE.EXITING) { tx = 0; ty = -47.5; last = true; }
         else { tx = this.hx[i]; ty = this.hy[i]; last = true; }
         const ex = tx - x[i], ey = ty - y[i], d = Math.hypot(ex, ey);
         if (!last && d < 0.9) { this.wpi[i]++; }
@@ -635,14 +594,6 @@ export class Crowd {
           if (this.aux2[i]) { this.sit[i] = 1; this.aux2[i] = 0; }
           if (this.zone[i] === ZONE.SIDE && !this.sit[i] && this.rnd() < 0.3) { this.mode[i] = MODE.WANDER; this.timer[i] = 2 + 4 * this.rnd(); }
         } else { const sp = last ? Math.min(this.v0[i], d * 1.6 + 0.15) : this.v0[i]; dx = ex / d * sp; dy = ey / d * sp; }
-        // stuck on the last leg against a barrier (the straight way is blocked and they have not moved for 2 s): plan a new route.
-        // Until 12 Dec nobody re-planned, so one person pressed against a pen barrier could stall a bar queue for minutes.
-        if (last && mode === MODE.MOVING && !this.params.legacyRules && d >= 0.25) {
-          if (this.speed[i] < 0.08) {
-            this.stuck[i] += DT;
-            if (this.stuck[i] > 2 && this.segBlocked(x[i], y[i], tx, ty, 0.18)) { this.stuck[i] = 0; this._route(i, this.zone[i]); }
-          } else this.stuck[i] = 0;
-        }
       }
       // separation from neighbours
       let sx = 0, sy = 0;
@@ -682,12 +633,12 @@ export class Crowd {
         const tx = this.zone[i] === ZONE.FRONT || this.zone[i] === ZONE.BACK || this.gid[i] >= 0 ? this.ftgt[i] : this.heading[i];
         let dh = tx - this.heading[i]; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); this.heading[i] += dh * DT * 0.6;
       }
-      const cl = ST.clamp; if (x[i] < cl[0]) x[i] = cl[0]; if (x[i] > cl[2]) x[i] = cl[2]; if (y[i] < cl[1]) y[i] = cl[1]; if (y[i] > cl[3]) y[i] = cl[3];
+      if (x[i] < -62) x[i] = -62; if (x[i] > 46) x[i] = 46; if (y[i] < -51) y[i] = -51; if (y[i] > 16) y[i] = 16;
     }
   }
 
   _pickWander(i) {
-    const SR = this.site.sideRects, r = SR[this.aux[i]] || SR[0];
+    const r = SIDE_RECTS[this.aux[i]] || SIDE_RECTS[0];
     for (let t = 0; t < 20; t++) {
       const gx = r[0] + (r[2] - r[0]) * this.rnd(), gy = r[1] + (r[3] - r[1]) * this.rnd();
       if (this._blockedPoint(gx, gy, 0.3) || this._insideSideForbidden(gx, gy) || this._nearQueue(gx, gy)) continue;
@@ -700,9 +651,9 @@ export class Crowd {
   _collide(i) {
     const s = this.site, r = this.rad[i] + 0.04;
     for (let pass = 0; pass < 2; pass++) {
-      const gi = Math.floor((this.x[i] - this.cx0) / CC), gj = Math.floor((this.y[i] - this.cy0) / CC);
-      if (gi < 0 || gj < 0 || gi >= this.cgw || gj >= this.cgh) return;
-      for (const [k, idx] of this.cgrid[gj * this.cgw + gi]) {
+      const gi = Math.floor((this.x[i] - CX0) / CC), gj = Math.floor((this.y[i] - CY0) / CC);
+      if (gi < 0 || gj < 0 || gi >= CGW || gj >= CGH) return;
+      for (const [k, idx] of this.cgrid[gj * CGW + gi]) {
         let px = this.x[i], py = this.y[i];
         if (k === 0) {
           const p = s.pieces[idx], ax = p[0], ay = p[1], bx = p[2], by = p[3], dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
@@ -729,126 +680,6 @@ export class Crowd {
   }
 
   // ------------------------------------------------------------------ queries
-  // ------------------------------------------------------------------ quests
-  // An offer goes to `offered` visitors standing in zone `from`, picked at random. Each decides on their own after a delay:
-  //   chance = appeal x taste x walk, at most 0.95
-  //   taste: fixed per person, 0.5 to 1.5 (some people like offers more than others)
-  //   walk:  1 next to the destination, down to 0.4 at 75 m or more away
-  // Of those who accept, a share `noShow` never go. The rest walk to `to` and stay there (front, back, side) or queue
-  // and get served (bar1, bar2), then go to the sides like any served person. `slots` caps acceptances; a bar quest
-  // also stops accepting when the queue is full. Draws come from the quest's own random stream, so a run without
-  // quests is unchanged, and the same seed with the same quests gives the same crowd.
-  quest(o = {}) {   // applied at the next step boundary, like set()
-    const q = { from: o.from ?? 'back', to: o.to ?? 'bar1', offered: o.offered ?? 100, appeal: o.appeal ?? 0.5, decide_s: o.decide_s ?? 20,
-      noShow: o.noShow ?? 0.1, slots: o.slots ?? 1e9, name: o.name ?? '', external: !!o.external };
-    for (const k of ['from', 'to']) if (!ZONE_NAMES.includes(q[k])) throw new Error(`quest ${k} must be one of ${ZONE_NAMES.join(', ')}`);
-    if (q.from === q.to) throw new Error('quest from and to must differ');
-    this.pending.push({ step: this.stepCount, quest: q });
-    return this.quests.length + this.pending.filter(c => c.quest).length - 1;   // the id it will get
-  }
-  _startQuest(o) {
-    const id = this.quests.length, from = ZONE_NAMES.indexOf(o.from), to = ZONE_NAMES.indexOf(o.to);
-    const r = mulberry32((this.seed * 2654435761 + (id + 1) * 40503) >>> 0);
-    const poly = this.zonePolys[to];
-    let ax = this.site.questAnchor[0], ay = this.site.questAnchor[1];   // the sides: a point near the entrance road
-    if (poly) { ax = 0; ay = 0; for (const p of poly) { ax += p[0]; ay += p[1]; } ax /= poly.length; ay /= poly.length; }
-    const cand = [];
-    for (let i = 0; i < this.hi; i++) if (this._questFree(i) && this.zone[i] === from) cand.push(i);
-    const n = Math.max(0, Math.min(Math.round(o.offered), cand.length));
-    for (let k = 0; k < n; k++) { const j = k + Math.floor(r() * (cand.length - k)); const t = cand[k]; cand[k] = cand[j]; cand[j] = t; }
-    const q = { id, ...o, fromZ: from, toZ: to, t0: this.time, entries: [], accepted: 0, r, closed: false };
-    for (let k = 0; k < n; k++) {
-      const i = cand[k], d = Math.hypot(this.x[i] - ax, this.y[i] - ay);
-      const taste = 0.5 + r(), walk = Math.max(0.4, Math.min(1, 1 - 0.6 * d / 75));
-      const p = Math.min(0.95, o.appeal * taste * walk);
-      const at = this.time + 1 - Math.log(1 - r()) * o.decide_s;   // at least 1 s to read it
-      q.entries.push({ i, uid: this.uid[i], p, at, roll: r(), noshow: r() < o.noShow, state: 'pending' });
-      this.qid[i] = id;
-    }
-    this.quests.push(q);
-  }
-  _questFree(i) {   // a visitor standing or strolling, not already deciding on or walking to a quest
-    if (!this.alive[i] || this.steward[i] || (this.mode[i] !== MODE.SETTLED && this.mode[i] !== MODE.WANDER)) return false;
-    const id = this.qid[i]; if (id < 0) return true;
-    const e = this.quests[id]?.entries.find(e => e.i === i && e.uid === this.uid[i]);
-    return !e || !(e.state === 'pending' || e.state === 'walking' || (e.state === 'arrived' && this.quests[id].toZ >= 3));   // arrived in a queue: still busy
-  }
-  _questStep() {
-    for (const q of this.quests) {
-      for (const e of q.entries) {
-        if (e.state !== 'pending' && e.state !== 'walking') continue;
-        const i = e.i;
-        if (!this.alive[i] || this.uid[i] !== e.uid) { e.state = 'gone'; continue; }
-        if (e.state === 'walking') {
-          if (this.zone[i] !== q.toZ) { e.state = 'gone'; this.qid[i] = -1; continue; }
-          if (this.mode[i] === MODE.SETTLED && this.delay[i] <= 0 && Math.hypot(this.x[i] - this.hx[i], this.y[i] - this.hy[i]) < 0.6) { e.state = 'arrived'; e.t_arrived = this.time; }
-          continue;
-        }
-        if (q.external || this.time < e.at) continue;   // external: the app decides (questAccept / questClose)
-        e.t_decided = this.time;
-        if (this.zone[i] !== q.fromZ || (this.mode[i] !== MODE.SETTLED && this.mode[i] !== MODE.WANDER)) { e.state = 'gone'; this.qid[i] = -1; continue; }
-        if (e.roll >= e.p) { e.state = 'declined'; this.qid[i] = -1; continue; }
-        if (q.accepted >= q.slots) { e.state = 'closed'; this.qid[i] = -1; continue; }
-        if (q.toZ >= 3 && this.tgt[q.toZ] >= this.site.queues[q.toZ - 3].slots.length) { e.state = 'full'; this.qid[i] = -1; continue; }
-        q.accepted++;
-        if (e.noshow) { e.state = 'noshow'; this.qid[i] = -1; continue; }
-        this.qdelta[q.fromZ]--; this.qdelta[q.toZ]++; this._normaliseTargets();
-        this.sendTo(i, q.toZ, 0.3);
-        e.state = 'walking';
-      }
-    }
-  }
-
-  // External quests (linked to the app): the app's quest engine decides how many say yes; the crowd only picks who.
-  // questAccept(id, n): n more offered people say yes, picked at random weighted by their own chance (taste x walk),
-  // so people near the destination who like offers go first. questClose(id): everyone still deciding says no.
-  questAccept(id, n) { this.pending.push({ step: this.stepCount, questCmd: { id, accept: Math.max(0, Math.round(n)) } }); }
-  questClose(id) { this.pending.push({ step: this.stepCount, questCmd: { id, close: true } }); }
-  _questCmd(c) {
-    const q = this.quests[c.id]; if (!q) return;
-    if (c.close) {
-      q.closed = true;
-      for (const e of q.entries) if (e.state === 'pending') { e.state = 'declined'; e.t_decided = this.time; if (this.qid[e.i] === q.id && this.uid[e.i] === e.uid) this.qid[e.i] = -1; }
-      return;
-    }
-    for (let k = 0; k < c.accept; k++) {
-      const pool = q.entries.filter(e => e.state === 'pending');
-      if (!pool.length) break;
-      let tot = 0; for (const e of pool) tot += e.p + 0.01;
-      let u = q.r() * tot, e = pool[pool.length - 1];
-      for (const x of pool) { u -= x.p + 0.01; if (u <= 0) { e = x; break; } }
-      const i = e.i; e.t_decided = this.time;
-      if (!this.alive[i] || this.uid[i] !== e.uid || this.zone[i] !== q.fromZ || (this.mode[i] !== MODE.SETTLED && this.mode[i] !== MODE.WANDER)) {
-        e.state = 'gone'; if (this.alive[i] && this.uid[i] === e.uid) this.qid[i] = -1; k--; continue;   // pick someone else
-      }
-      if (q.toZ >= 3 && this.tgt[q.toZ] >= this.site.queues[q.toZ - 3].slots.length) { e.state = 'full'; this.qid[i] = -1; continue; }
-      q.accepted++;
-      this.qdelta[q.fromZ]--; this.qdelta[q.toZ]++; this._normaliseTargets();
-      this.sendTo(i, q.toZ, 0.3 + q.r() * 1.5);
-      e.state = 'walking';
-    }
-  }
-  _questServed(i, z) {   // a quest person at the front of a bar queue has been served: the bar's extra place goes with them
-    const q = this.quests[this.qid[i]], e = q && q.toZ === z && q.entries.find(e => e.i === i && e.uid === this.uid[i]);
-    this.qid[i] = -1;
-    if (!e || (e.state !== 'walking' && e.state !== 'arrived')) return;
-    if (e.state === 'walking') e.t_arrived = this.time;
-    e.state = 'served'; e.t_served = this.time;
-    this.qdelta[z]--; this._normaliseTargets();   // sendTo(SIDE) follows: the bar target and count drop together, the sides gain one
-  }
-  questStatus() {
-    return this.quests.map(q => {
-      const c = { pending: 0, declined: 0, walking: 0, arrived: 0, served: 0, noshow: 0, full: 0, closed: 0, gone: 0 };
-      for (const e of q.entries) c[e.state]++;
-      return { id: q.id, name: q.name, from: q.from, to: q.to, appeal: q.appeal, external: q.external, ended: q.closed, started_s: +q.t0.toFixed(2), offered: q.entries.length, accepted: q.accepted, ...c };
-    });
-  }
-  questOf(i) {   // {id, state} of the person's current or last quest, or null
-    const id = this.qid[i]; if (id < 0) return null;
-    const e = this.quests[id]?.entries.find(e => e.i === i && e.uid === this.uid[i]);
-    return e ? { id, state: e.state } : null;
-  }
-
   countsInPolygons() {   // true counts: feet inside each zone polygon
     const c = [0, 0, 0, 0, 0];
     for (let i = 0; i < this.hi; i++) if (this.alive[i]) c[this.zoneOfPoint(this.x[i], this.y[i])]++;
