@@ -751,6 +751,24 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
         await broadcast()
         return res if res.get("ok", True) else JSONResponse(res, status_code=409)
 
+    @app.post("/api/zones/{zone_id}/quest")
+    async def zone_quest(zone_id: str, request: Request):
+        """The organizer clicked an area: draft a quest that moves people out of it ("disperse") or to it ("attract").
+        Body (optional): {"mode": "disperse" | "attract"}; without it the zone's `suggest` decides."""
+        if not org_ok(request):
+            return deny_org()
+        try:
+            body = await request.json()
+        except Exception:  # noqa: BLE001
+            body = None
+        mode = body.get("mode") if isinstance(body, dict) else None
+        if mode is not None and mode not in ("disperse", "attract"):
+            return JSONResponse({"ok": False, "reason": "Ask either to disperse the crowd or to bring a crowd."}, status_code=409)
+        with lock:
+            res = backend.draft_for(zone_id, mode)
+        await broadcast()
+        return res if res.get("ok", True) else JSONResponse(res, status_code=409)
+
     @app.post("/api/autopilot")
     async def autopilot(request: Request):
         if not org_ok(request):

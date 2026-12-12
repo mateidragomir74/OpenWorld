@@ -227,16 +227,33 @@ window.sim = sim;
 
 // ---------------------------------------------------------------- loop
 let acc = 0, lastT = performance.now(), fpsAcc = 0, fpsN = 0, hudT = 0, uiT = 0;
-function frame(now) {
-  const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
+// advance(now, draw): one step of the page (crowd steps in real time, optional render, HUD). Called by requestAnimationFrame, and in feed mode
+// also by the background clock below when rAF is not running (hidden, minimised or covered window).
+function advance(now, draw) {
+  const dt = Math.min(0.1, Math.max(0, (now - lastT) / 1000)); lastT = Math.max(lastT, now);
   if (!misc.paused) { acc += dt * misc.speed; let n = 0; while (acc >= DT && n++ < 6) { crowd.step(); acc -= DT; } if (acc > DT) acc = 0; }
-  renderFrame(misc.paused ? 0 : acc / DT);
+  if (draw) renderFrame(misc.paused ? 0 : acc / DT);
   fpsAcc += dt; fpsN++;
   if (fpsAcc > 0.5) { sim.stats.fps = fpsN / fpsAcc; sim.stats.ms = 1000 * fpsAcc / fpsN; fpsAcc = 0; fpsN = 0; }
   hudT += dt; uiT += dt;
   if (hudT > 0.25) { hudT = 0; document.getElementById('hud').textContent = hudText(); }
   if (uiT > 0.6) { uiT = 0; panel.refresh(get()); }
-  requestAnimationFrame(frame);
+}
+let lastRaf = performance.now(), lastBgDraw = 0;
+function frame(now) { lastRaf = performance.now(); advance(now, true); requestAnimationFrame(frame); }
+// Feed mode only: a Web Worker clock (worker timers are not throttled in background tabs, page timers are clamped to 1 s and later to 1 per
+// minute). Every ~66 ms it runs the page's step itself when rAF has been silent for 250 ms or the page is hidden; otherwise rAF does it, never both.
+const bgSubs = [];
+let bgActive = false;
+const isBackground = () => FEED && (document.hidden || performance.now() - lastRaf > 250);
+function startBgClock() {
+  let w; try { w = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 66);'], { type: 'text/javascript' }))); } catch (e) { console.warn('background clock unavailable', e); return; }
+  w.onmessage = () => {
+    const t = performance.now();
+    bgActive = isBackground();
+    if (bgActive) { const draw = t - lastBgDraw >= 120; if (draw) lastBgDraw = t; advance(t, draw); }   // about 8 renders per second, crowd stepped in real time
+    for (const f of bgSubs) f(t, bgActive);
+  };
 }
 function hudText() {
   const c = crowd.countsInPolygons(), z = crowd.zoneArea;
@@ -279,6 +296,7 @@ document.getElementById('hud').textContent = hudText();
 world.setLabels(misc.labels);
 if (world.groundReady) { await world.groundReady; renderFrame(0); }
 window.simReady = true;
-if (!MANUAL && FEED) import('./feed.js').then(m => m.startFeed(sim, q, { THREE, scene, canvas, hooks, drawFeedView, W, H }));   // feed mode replaces the app link
+if (!MANUAL && FEED) import('./feed.js').then(m => m.startFeed(sim, q, { THREE, scene, canvas, hooks, drawFeedView, W, H, onClock: (f) => bgSubs.push(f), isBackground }));   // feed mode replaces the app link
 else if (!MANUAL && (location.pathname.startsWith('/sim/') || q.get('link') === '1')) import('./applink.js').then(m => m.startLink(sim, q));
+if (!MANUAL && FEED) startBgClock();
 if (!MANUAL) requestAnimationFrame(frame);

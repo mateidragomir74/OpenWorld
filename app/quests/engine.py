@@ -31,6 +31,11 @@ REJECT_BLOCK_S = 300.0     # pause before the same trigger can draft again after
 MIN_SPONSOR_SLOTS = 5      # a sponsor funds a quest only if its budget covers at least this many visitors
 GO_KINDS = ("bar", "food", "sponsor")  # destinations that have a wristband terminal
 REVOKING_REASONS = ("dest_filling",)   # closes that also cancel accepted-but-not-arrived fans
+SUGGEST_AT = 0.5           # organizer button: a zone at or above this share of its own crowded line is "disperse", else "attract"
+MANUAL_MIN_SLOTS = 10      # a hand-asked "disperse" of a not-yet-crowded zone moves 10% of the people there, at least this many
+ATTRACT_MIN_SLOTS = 5      # a hand-asked "attract" invites 10% of the source's people, at least this many
+ATTRACT_MIN_PEOPLE = 5     # ... and only from a zone that has at least this many people
+MANUAL_BUSY = "A quest for this area is already waiting or running."
 
 
 class QuestEngine:
@@ -52,6 +57,8 @@ class QuestEngine:
         self._ledger: dict[str, dict] = {}
         self._clips: list[dict] = []
         self._first_approval: dict[str, float] = {}
+        self._manual: set[str] = set()           # quest ids the organizer asked for by hand (draft_for)
+        self._pinned: dict[str, str] = {}        # manual "attract" quest id -> its destination (a late rewrite may not move it)
         self._moved: dict[str, int] = {}
         self._completions: dict[str, int] = {}
         self._last_occ: dict[str, int] = {}
@@ -213,11 +220,18 @@ class QuestEngine:
             df = w.fill(dest)
             if df >= th["dest_limit"] or not (df <= th["dest_available"] or self._bar_idle(dest)):
                 continue
-            for funding in [sid for sid, s in w.sponsors.items() if self._funds(s, dest)] + ["venue"]:
-                o = self._dest_option(dest, source_id, None, "tap", funding, exclude)
-                if o:
-                    menu.append(o)
+            menu.extend(self._funding_options(dest, source_id, exclude))
         return menu
+
+    def _funding_options(self, dest: str, source_id: str, exclude: Quest | None = None) -> list[dict]:
+        """Every funding option (each funding sponsor, then the venue) for a go quest to `dest`."""
+        w = self.world
+        out = []
+        for funding in [sid for sid, s in w.sponsors.items() if self._funds(s, dest)] + ["venue"]:
+            o = self._dest_option(dest, source_id, None, "tap", funding, exclude)
+            if o:
+                out.append(o)
+        return out
 
     def tick(self) -> list[dict]:
         now = self.clock.now()
@@ -298,13 +312,19 @@ class QuestEngine:
             return now > end + DROP_WINDOW_S
         return q.film_type == "first_set_crew" and now >= start
 
+    def _cleared_source(self, q: Quest) -> bool:
+        """A crowd quest whose source has calmed down is closed, except one the organizer asked for by hand: that area
+        may never have been crowded (a "bring a crowd here" quest, or thinning out a busy-but-not-crowded zone)."""
+        return (self._is_crowd_quest(q) and q.id not in self._manual
+                and self.world.fill(q.source_zone) <= self.world.cleared_at(q.source_zone))
+
     def _maintain(self, now: float, ev: list[dict]) -> None:
         w, th = self.world, self.th
         for q in list(w.quests.values()):
             if q.status == "draft":
                 if not self._is_self_quest(q) and w.fill(q.dest_zone) >= th["dest_limit"]:
                     self._reject_draft(q, "dest_filling", ev)
-                elif self._is_crowd_quest(q) and w.fill(q.source_zone) <= w.cleared_at(q.source_zone):
+                elif self._cleared_source(q):
                     self._reject_draft(q, "source_cleared", ev)
                 elif q.set_id and self._stale_set_draft(q, now):
                     self._reject_draft(q, "expired", ev)
@@ -314,7 +334,7 @@ class QuestEngine:
                     reason = "dest_filling"
                 elif now >= q.approved_at + q.offer_window_s:
                     reason = "expired"
-                elif self._is_crowd_quest(q) and w.fill(q.source_zone) <= w.cleared_at(q.source_zone):
+                elif self._cleared_source(q):
                     reason = "source_cleared"
                 elif q.reward.cost > 0 and self._headroom(q) < q.reward.cost:
                     reason = "budget"
@@ -432,6 +452,103 @@ class QuestEngine:
                         draft("film", "drop_your_clip", "clip", zid, [o], DROP_SLOTS,
                               {"type": "set_ended", "set_id": s["id"], "ended_s_ago": now - end}, set_=s)
 
+    # ------------------------------------------------- organizer asks for a quest
+    def suggest_mode(self, zone_id: str) -> str:
+        """"disperse" when the zone is at or above half of its own crowded line, else "attract"."""
+        w = self.world
+        if zone_id not in w.zones:
+            return "attract"
+        return "disperse" if w.fill(zone_id) >= SUGGEST_AT * w.crowded_at(zone_id) else "attract"
+
+    def draft_for(self, zone_id: str, mode: str | None = None) -> dict:
+        """The organizer clicked an area: draft a quest that moves people out of it ("disperse") or brings people to it
+        ("attract"). The draft is made by the same drafter as an automatic one, waits for approval like any draft, and
+        its `quest_drafted` event comes back in `events`. A manual request ignores the automatic KEY_GAP_S / reject
+        cool-down (the organizer asked), but never duplicates an open quest, never leaves the guardrails
+        (destination room, slots, sponsor budget) and is not closed as `source_cleared` (see `_cleared_source`).
+        Returns {"ok": True, "quest_id", "mode", "events"} or {"ok": False, "reason": <plain sentence>, "events": []}."""
+        def no(text: str) -> dict:
+            return {"ok": False, "reason": text, "events": []}
+
+        w = self.world
+        if self._epoch != w.epoch:
+            self._reset_state()
+        if not isinstance(zone_id, str) or zone_id not in w.zones:
+            return no("That area is not on the map.")
+        if mode is None:
+            mode = self.suggest_mode(zone_id)
+        if mode not in ("disperse", "attract"):
+            return no("Ask either to disperse the crowd or to bring a crowd.")
+        now, ev = self.clock.now(), []
+        try:
+            q, why = (self._draft_disperse if mode == "disperse" else self._draft_attract)(now, ev, zone_id)
+        except Exception:  # noqa: BLE001  a drafter that breaks must not break the organizer's button
+            q, why = None, "The drafter could not write a quest for this area. Try again in a moment."
+        if q is None:
+            return no(why)
+        self._manual.add(q.id)
+        if mode == "attract":
+            self._pinned[q.id] = q.dest_zone
+        return {"ok": True, "quest_id": q.id, "mode": mode, "events": ev}
+
+    def _draft_disperse(self, now: float, ev: list[dict], src: str):
+        w, th = self.world, self.th
+        z, name = w.zones[src], w.zones[src].name
+        occ, f = w.occupancy(src), w.fill(src)
+        if any(q.is_open and q.source_zone == src and self._is_crowd_quest(q) and not self._is_self_quest(q)
+               for q in w.quests.values()):
+            return None, MANUAL_BUSY
+        if occ < 1 or not w._by_zone[src]:     # the people offers can reach are the app's known fans
+            return None, f"Nobody is in {name} right now, so there is nobody to move out."
+        if f >= w.crowded_at(src):
+            slots = max(1, occ - int(w.cleared_at(src) * z.capacity))      # same excess as the crowded trigger
+        else:
+            slots = min(occ, max(MANUAL_MIN_SLOTS, int(round(0.10 * occ))))
+        trig = {"type": "organizer", "mode": "disperse", "source_fill": round(f, 3)}
+        opts = self._go_menu(src)
+        if opts:
+            q = self._draft(now, ev, "go", None, "tap", src, opts, slots, trig)
+        else:
+            deck, q = w.role("deck"), None
+            if src == w.role("main") and deck in w.zones and w.fill(deck) <= th["dest_available"] \
+                    and w.walk_minutes(src, deck) <= th["max_walk_min"]:
+                o = self._dest_option(deck, src, "dispersal_angle", "clip")
+                if o:
+                    q = self._draft(now, ev, "film", "dispersal_angle", "clip", src, [o], slots, trig)
+        if q is None:
+            return None, f"No quiet place near {name} has room for these people right now."
+        return q, None
+
+    def _draft_attract(self, now: float, ev: list[dict], dest: str):
+        w, th = self.world, self.th
+        dz, name = w.zones[dest], w.zones[dest].name
+        if any(q.is_open and q.dest_zone == dest and not self._is_self_quest(q) for q in w.quests.values()):
+            return None, MANUAL_BUSY
+        if w.fill(dest) >= th["dest_limit"]:
+            return None, f"{name} is already too full to bring more people in."
+        go = dz.kind in GO_KINDS and bool(dz.terminals)
+        open_keys = self._open_keys()
+        cands = sorted(((w.fill(s), s) for s, sz in w.zones.items()
+                        if s != dest and sz.kind != "gate" and w.occupancy(s) >= ATTRACT_MIN_PEOPLE
+                        and len(w._by_zone[s]) >= ATTRACT_MIN_PEOPLE      # offers only reach people the app knows (as _busiest_near)
+                        and w.walk_minutes(s, dest) <= th["max_walk_min"]), key=lambda c: (-c[0], c[1]))
+        if not cands:
+            return None, f"Nobody is within a {int(th['max_walk_min'])} minute walk of {name} to invite."
+        for f, src in cands:        # the fullest first; one whose own open quest of this kind blocks the key is skipped
+            kind, ft, proof = ("go", None, "tap") if go else ("film", "film_the_festival", "clip")
+            if self._key(src, kind, ft) in open_keys:
+                continue
+            opts = self._funding_options(dest, src) if go else \
+                [o for o in [self._dest_option(dest, src, ft, proof)] if o]
+            if not opts:
+                continue
+            slots = max(ATTRACT_MIN_SLOTS, int(round(0.10 * w.occupancy(src))))   # _draft clamps to the room left
+            trig = {"type": "organizer", "mode": "attract", "source_fill": round(f, 3), "dest_fill": round(w.fill(dest), 3)}
+            q = self._draft(now, ev, kind, ft, proof, src, opts, slots, trig)
+            if q is not None:
+                return q, None
+        return None, f"No busy place near {name} can send people there right now (no room, no reward to give, or a quest is already open)."
+
     def _inputs(self) -> list[dict]:
         """What each zone's numbers are, and where they come from, for the drafter (and its prompt). `sensor_hook` (set by the
         backend) adds the camera / beacon / feed readings it holds; without it zones read from the app's own simulation."""
@@ -540,8 +657,9 @@ class QuestEngine:
         opt = None
         if q.kind == "go" and "option_id" in out:
             oid = out["option_id"]
-            opt = next((o for o in self._go_menu(q.source_zone, exclude=q)
-                        if isinstance(oid, str) and o["option_id"] == oid.strip()), None)
+            pin = self._pinned.get(q.id)   # a hand-asked "attract" quest keeps its destination; only the funding may change
+            menu = self._funding_options(pin, q.source_zone, exclude=q) if pin else self._go_menu(q.source_zone, exclude=q)
+            opt = next((o for o in menu if isinstance(oid, str) and o["option_id"] == oid.strip()), None)
             if opt is None:
                 return self._refuse("off_menu")
         title, body = fit(out.get("title", ""), TITLE_MAX), fit(out.get("body", ""), BODY_MAX)
@@ -597,7 +715,7 @@ class QuestEngine:
         if not self._is_self_quest(q) and w.fill(q.dest_zone) >= th["dest_limit"]:
             self._reject_draft(q, "dest_filling", ev)
             return {"ok": False, "reason": "dest_filling", "events": ev}
-        if self._is_crowd_quest(q) and w.fill(q.source_zone) <= w.cleared_at(q.source_zone):
+        if self._cleared_source(q):
             self._reject_draft(q, "source_cleared", ev)
             return {"ok": False, "reason": "source_cleared", "events": ev}
         ceiling = self._ceiling(q.dest_zone, q.film_type)

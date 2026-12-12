@@ -37,6 +37,22 @@ One fixed camera, never the view the person is orbiting: site `beachplease`, pre
 rendered in its own pass (like the id pass) with the quest highlight hidden. `camera.beachplease.json` (areas `front` and
 `back`, head-blob calibration) is made for exactly this camera.
 
+## Hidden, minimised or covered window
+
+The page keeps feeding when its window is not visible. In feed mode (`?feed=1` only) `sim/src/main.js` starts a tiny Web Worker
+(Blob URL) that posts a message every ~66 ms; worker timers are not clamped in background tabs, page timers are (1 s, and after about
+5 minutes hidden 1 per minute). When `document.hidden` or `requestAnimationFrame` has been silent for 250 ms the worker message
+runs the same step: the crowd advances in real time (same `dt` clamp as the rAF loop, 0.1 s), a render happens about 8 times a second
+(the feed camera pass included) and `feed.js` encodes the JPEG with the synchronous `toDataURL` (`toBlob` callbacks can stall in a
+hidden tab). While rAF runs, rAF does everything and the worker only drives the frame-due flag and the 1 s tick, so nothing runs twice.
+The page also holds a Web Lock, which keeps Chrome and Edge from freezing it. Measured (headless Edge, `document.hidden` true, 6 min):
+frames about 2 per second, one tick per second, crowd at 30 steps per second, surge makes the pen read crowded.
+
+Still not covered: the browser discarding the tab (Edge "sleeping tabs", memory saver), a frozen tab (not seen with the Web Lock, but
+only tested headless), the operating system suspending the whole browser (laptop sleep, battery saver that throttles workers), and a
+minimised window on a machine whose GPU stops drawing to a hidden WebGL canvas. If the organizer sees "No camera feed" with the
+simulator window hidden, bring the window back.
+
 ## Simulator -> app
 
 ### `POST /api/feed/frame`  (body: JPEG bytes, `Content-Type: image/jpeg`, at most 2 MB, about 2 per second)

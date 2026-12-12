@@ -1,0 +1,171 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Organizer mockup C · As close as possible to the festival look</title><style>@font-face{font-family:"Anton";src:url(fonts/anton-400-latin.woff2) format("woff2");font-weight:400;font-display:swap}@font-face{font-family:"Archivo";src:url(fonts/archivo-latin.woff2) format("woff2");font-weight:400 900;font-display:swap}
+*{box-sizing:border-box;margin:0}html,body{height:100%}body{overflow:hidden;font-size:16px;line-height:1.35;-webkit-font-smoothing:antialiased}
+h1,h2,h3,h4{font-weight:inherit;font-size:inherit}table{border-collapse:collapse;width:100%}th{text-align:left;font-weight:inherit}button{font:inherit;cursor:pointer}
+td,dd,time,.pct,.ppl,.nums b{font-variant-numeric:tabular-nums}
+.areas td,.areas thead th:not(:first-child){padding-left:12px;white-space:nowrap}.areas tbody th{white-space:nowrap}
+.app{width:1920px;height:1080px;display:grid;transform-origin:0 0}  /* drawn for a 1920x1080 projector; scaled to fit other windows */
+.scene{position:absolute;inset:0;display:grid;place-items:center;perspective:1500px;overflow:hidden}
+.plane{position:relative;width:min(118%,150vh);aspect-ratio:1020/585;transform:translateY(4%) rotateX(56deg) rotateZ(-36deg);transform-style:preserve-3d}
+.ground{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.flow{fill:none;stroke-width:2;stroke-dasharray:2 9;stroke-linecap:round}
+.anc{position:absolute;width:0;height:0}.labels{position:absolute;inset:0;z-index:2;pointer-events:none}
+.lab{position:absolute;left:0;top:0}.lab .card{white-space:nowrap;display:grid;gap:2px;padding:10px 14px 9px}
+.lab .row{display:flex;align-items:baseline;gap:10px}
+.map{position:relative;overflow:hidden;min-height:0}
+.status{position:absolute;z-index:3}
+.legend{position:absolute;z-index:3;left:24px;bottom:18px;display:flex;align-items:center;gap:10px;font-size:.84rem}
+.legend .ramp{width:150px;height:8px;border-radius:4px}.legend .key{display:flex;align-items:center;gap:7px;margin-left:14px}
+.legend .key i{width:10px;height:10px;border-radius:50%;display:block}
+.chip{position:absolute;z-index:3;display:flex;align-items:center;gap:8px;font-size:.8rem}
+.chip i{width:8px;height:8px;border-radius:50%;animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}@keyframes breathe{50%{opacity:.72}}
+.heat.core{animation:breathe 2.4s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.chip i,.heat.core{animation:none}}
+.cam img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
+.route{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.route svg{width:22px;height:11px;fill:none;stroke:currentColor;stroke-width:1.6;flex:none}
+.actions{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:8px}
+.prog{position:relative;height:8px;border-radius:4px;overflow:hidden}.prog i{position:absolute;left:0;top:0;bottom:0}
+.nums .left{float:right}
+.quest dl{display:flex;gap:22px}.stats{display:flex}
+button:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+
+:root{--pink:#ff2e93;--deep:#2a0a3d;--night:#190524;--sun:#ffe94a;--ink:#fff7fb;--dim:#e8b7d6;--line:#5a2470}
+body{background:var(--night);color:var(--ink);font-family:Archivo,sans-serif}
+::selection{background:var(--sun);color:#2a0a3d}
+.app{grid-template:60px 1fr/330px 1fr 400px;grid-template-areas:"top top top" "sees map quests"}
+.top{grid-area:top;display:flex;align-items:center;gap:32px;padding:0 24px;background:var(--pink);color:#2a0520}
+.clock{display:flex;align-items:baseline;gap:14px}.clock time{font:400 2.1rem/1 Anton}.fest{font:400 1.35rem/1 Anton;text-transform:uppercase;letter-spacing:.02em}
+.auto{display:flex;align-items:center;gap:10px;font-weight:700}.auto small{display:block;font-size:.78rem;font-weight:400}.sw{width:42px;height:24px;border-radius:12px;background:#a31560;position:relative}.sw::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#ffd0e6}
+.stats{margin-left:auto;gap:34px}.stats dt{font-size:.74rem;font-weight:700}.stats dd{font:400 1.6rem/1 Anton}.stats small{font:700 .8rem Archivo}
+.sim{font:700 .64rem Archivo;border:1px dashed currentColor;border-radius:3px;padding:0 4px;margin-left:4px}
+.sees{grid-area:sees;background:var(--deep);padding:20px;display:grid;align-content:start;gap:16px;overflow:hidden}
+.sees h2,.qhead h2{font:400 1.6rem/1 Anton;text-transform:uppercase;letter-spacing:.01em;color:var(--sun)}
+.cam img{border:3px solid var(--pink);border-radius:12px}.cam figcaption{font-size:.78rem;color:var(--dim);margin-top:6px;display:flex;justify-content:space-between}.cam .live{color:var(--sun);font-weight:700}
+.areas,.bars{font-size:.9rem}thead th{font-size:.7rem;color:var(--dim);font-weight:700;padding-bottom:6px}.areas td,.areas thead th:not(:first-child),.bars td,.bars thead th:last-child{text-align:right}tbody th,tbody td{padding:8px 0;border-top:1px solid var(--line)}.areas .hot td,.areas .hot th{color:var(--sun);font-weight:900}
+.idle{font-size:.68rem;font-weight:900;text-transform:uppercase;color:#2a0a3d;background:var(--sun);border-radius:10px;padding:1px 7px;margin-left:6px}
+.map{grid-area:map;background:radial-gradient(110% 80% at 50% 62%,#3c0f57,var(--night) 72%)}
+.plane{width:118%;transform:translate(0,12%) rotateX(54deg) rotateZ(-36deg)}
+.plan{opacity:.22;filter:grayscale(1) contrast(1.3) sepia(1) hue-rotate(250deg) saturate(3)}
+.bld{fill:#4a1668;stroke:#b04fd6;stroke-width:1}.bld.stage{fill:var(--pink);stroke:#ffd0e6;stroke-width:1.5}
+.zone{fill:none;stroke:#d77cff;stroke-width:1.3}.zone.hot{stroke:var(--sun);stroke-width:2.5}
+.heat.cool{fill:#8a3be0;opacity:.5}.heat.warm{fill:#ff2e93;opacity:.6}.heat.hot{fill:#ff5a2e}.heat.core{fill:var(--sun)}
+.flow{stroke:#fff}.dot{fill:var(--sun)}
+.lab .card{background:var(--deep);border:2px solid #b04fd6;border-radius:14px;box-shadow:0 12px 22px -10px #000}
+.lab .nm{font-weight:700;font-size:.82rem;color:var(--dim)}.lab .pct{font:400 2rem/1 Anton}.lab .ppl{font-size:.9rem;font-weight:700;color:var(--dim)}
+.lab.hot .card{background:var(--sun);border-color:#fff;color:#2a0a3d}.lab.hot .pct{font-size:3rem}.lab.hot .ppl,.lab.hot .nm{color:#5a1a50}
+.pill{justify-self:start;font:400 .86rem Anton;letter-spacing:.06em;text-transform:uppercase;background:#2a0a3d;color:var(--sun);border-radius:20px;padding:2px 12px;margin-top:4px}
+.status{left:0;right:0;top:0;display:flex;align-items:baseline;gap:22px;padding:18px 26px 14px;background:linear-gradient(#190524 55%,transparent)}
+.status h1{font:400 4.6rem/.92 Anton;text-transform:uppercase;color:var(--sun)}.status p{font-weight:700;font-size:1.1rem;color:var(--dim)}.status p b{font:400 1.7rem Anton;color:#fff}
+.chip{right:24px;bottom:20px;color:var(--dim);font-weight:700}.chip i{background:var(--sun)}
+.legend{color:var(--dim);font-weight:700}.ramp{background:linear-gradient(90deg,#5a22a8,#ff2e93,#ff5a2e,#ffe94a)}.key .d{background:#fff}.key .c{background:var(--sun)}
+.quests{grid-area:quests;background:var(--deep);padding:20px;overflow:auto;display:grid;align-content:start;gap:14px}
+.qhead{display:flex;align-items:baseline;justify-content:space-between}.count,.quests h3{color:var(--dim);font-size:.84rem;font-weight:700}.quests h3{text-transform:uppercase;letter-spacing:.05em;font-size:.74rem;margin-top:6px}
+.quest{border-radius:18px;padding:18px;display:grid;gap:10px;background:#3a1152}.quest.draft{background:var(--pink);color:#2a0520}
+.kind{font-size:.76rem;font-weight:700;opacity:.8}.quest h4{font:400 1.9rem/1 Anton;text-transform:uppercase}.why{font-weight:700}.route{font-weight:900}.route em{font-style:normal;font-weight:400;opacity:.8}
+.quest dt{font-size:.7rem;font-weight:700;opacity:.75}.quest dd{font-weight:900}
+.actions button{border-radius:24px;padding:12px 0;border:2px solid #2a0520;background:none;color:inherit;font-weight:900}.actions .go{background:var(--sun);color:#2a0a3d}
+.prog{background:#5a2470;height:10px;border-radius:5px}.prog i{background:#d77cff}.prog .in{background:var(--sun)}.nums{font-size:.86rem;color:var(--dim)}.nums b{color:#fff;font-size:1.1rem}
+</style></head><body><div class="app">
+<header class="top">
+  <div class="clock"><time>21:47</time><span class="fest">Beach, Please! 2026</span></div>
+  <label class="auto"><span class="sw" aria-hidden="true"></span><span><b>Autopilot off</b><small>You approve each quest</small></span></label>
+  <dl class="stats"><div><dt>People moved</dt><dd>24</dd></div><div><dt>Extra revenue <span class="sim">simulated</span></dt><dd>+0 <small>lei</small></dd></div><div><dt>Quests live</dt><dd>1</dd></div></dl>
+</header>
+<section class="sees" aria-labelledby="s-h">
+  <h2 id="s-h">What the computer sees</h2>
+  <figure class="cam"><img src="../../sim/evidence/feed_frame.jpg" alt="Fixed camera over the main stage field"><figcaption>Camera · simulated festival <span class="live">live · 2 frames/s</span></figcaption></figure>
+  <table class="areas"><thead><tr><th>Area</th><th>Camera</th><th>Beacons</th><th>per m²</th></tr></thead><tbody>
+    <tr class="hot"><th>Stage A · Front pen</th><td>2,027</td><td>1,786</td><td>1.10</td></tr>
+    <tr><th>Stage A · Field</th><td>512</td><td>567</td><td>0.27</td></tr>
+    <tr><th>VIP bars</th><td>–</td><td>13</td><td>0.04</td></tr>
+    <tr><th>BAR 12</th><td>–</td><td>14</td><td>0.04</td></tr></tbody></table>
+  <table class="bars"><thead><tr><th>Bar</th><th>Taps a minute</th></tr></thead><tbody>
+    <tr><th>VIP bars</th><td>0.4 <span class="idle">idle</span></td></tr><tr><th>BAR 12</th><td>0.6</td></tr></tbody></table>
+</section>
+<section class="map" aria-label="Crowd heat map">
+  <div class="status" role="status"><h1>Front pen is packed</h1><p><b>84%</b> full · 2,027 people · read by the camera 4 s ago</p></div>
+  <div class="scene"><div class="plane"><svg class="ground" viewBox="0 0 1020 585" aria-hidden="true"><defs><filter id="heat" x="-40%" y="-40%" width="180%" height="180%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="26"/><feGaussianBlur stdDeviation="7"/></filter><filter id="core" x="-60%" y="-60%" width="220%" height="220%"><feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="34"/><feGaussianBlur stdDeviation="9"/></filter><radialGradient id="fade" cx="48%" cy="55%" r="62%"><stop offset="62%" stop-color="#fff"/><stop offset="100%" stop-color="#000"/></radialGradient><mask id="edge"><rect x="-200" y="-200" width="1420" height="985" fill="url(#fade)"/></mask></defs><g mask="url(#edge)"><image class="plan" href="../../sim/assets/bp_ground.png" x="-45.0" y="-606.0" width="1707.0" height="1347.0" preserveAspectRatio="none"/>
+<polygon class="bld stage" points="477,450 273,450 273,549 477,549"/>
+<polygon class="bld" points="381,345 369,345 369,450 381,450"/>
+<polygon class="bld" points="284,430 214,430 214,455 284,455"/>
+<polygon class="bld" points="190,426 132,426 132,448 190,448"/>
+<polygon class="bld" points="253,455 156,455 156,476 253,476"/>
+<polygon class="bld" points="211,481 93,481 93,501 211,501"/>
+<polygon class="bld" points="268,510 224,510 224,533 268,533"/>
+<polygon class="bld" points="516,455 443,455 443,476 516,476"/>
+<polygon class="bld" points="616,456 536,456 536,475 616,475"/>
+<polygon class="bld" points="575,484 468,484 468,504 575,504"/>
+<polygon class="bld" points="623,513 504,513 504,535 623,535"/>
+<polygon class="bld" points="686,371 686,442 726,442 727,408 732,409 732,371"/>
+<polygon class="bld" points="1020,411 990,410 991,348 1020,349"/>
+<polygon class="bld" points="791,469 980,469 980,531 791,531"/>
+<polygon class="bld" points="729,296 744,295 744,330 729,329"/>
+<polygon class="bld" points="686,53 702,52 702,224 686,224"/>
+<polygon class="bld" points="193,15 95,15 95,317 193,317"/>
+<polygon class="bld" points="95,25 47,25 47,307 95,307"/>
+<polygon class="bld" points="685,257 686,329 729,328 729,296 738,295 742,296 742,257"/>
+<polygon class="bld" points="689,50 688,7 690,2 691,0 716,0 716,51"/>
+<polygon class="bld" points="727,0 762,0 762,30 727,30"/>
+<polygon class="bld" points="726,123 726,151 756,151 756,123"/>
+<polygon class="bld" points="727,68 756,67 755,39 727,39"/>
+<polygon class="bld" points="731,81 731,110 756,110 756,81"/>
+<polygon class="bld" points="730,202 738,202 737,220 730,220"/>
+<polygon class="bld" points="730,180 738,180 738,198 731,197"/>
+<rect class="heat hot" filter="url(#heat)" x="321.0" y="315.0" width="108.0" height="126.0" rx="10"/>
+<ellipse class="heat core" filter="url(#core)" cx="382.2" cy="350.4" rx="36.0" ry="27.6"/><ellipse class="heat core" filter="url(#core)" cx="351.0" cy="402.84000000000003" rx="19.2" ry="16.56"/>
+<polygon class="zone hot" points="435,309 315,309 315,447 435,447"/>
+<rect class="heat warm" filter="url(#heat)" x="261.0" y="198.0" width="228.0" height="60.0" rx="10"/>
+<polygon class="zone warm" points="495,192 255,192 255,264 495,264"/>
+<rect class="heat cool" filter="url(#heat)" x="204.0" y="114.0" width="48.0" height="36.0" rx="10"/>
+<polygon class="zone cool" points="258,108 198,108 198,156 258,156"/>
+<rect class="heat cool" filter="url(#heat)" x="654.0" y="120.3" width="48.0" height="36.000000000000014" rx="10"/>
+<polygon class="zone cool" points="708,114 648,114 648,162 708,162"/>
+<rect class="heat cool" filter="url(#heat)" x="816.0" y="354.0" width="138.0" height="108.0" rx="10"/>
+<polygon class="zone cool" points="960,348 810,348 810,468 960,468"/>
+<rect class="heat warm" filter="url(#heat)" x="711.0" y="282.0" width="51.0" height="48.0" rx="10"/>
+<polygon class="zone warm" points="768,276 705,276 705,336 768,336"/>
+<rect class="heat warm" filter="url(#heat)" x="672.0" y="372.0" width="72.0" height="72.0" rx="10"/>
+<polygon class="zone warm" points="750,366 666,366 666,450 750,450"/>
+<path class="flow" d="M375 372 C 330 300, 280 230, 232 140"/><path class="flow" d="M410 228 C 520 300, 600 400, 700 408"/><circle class="dot" cx="318" cy="262" r="5"/><circle class="dot" cx="262" cy="178" r="5"/><circle class="dot" cx="520" cy="304" r="5"/><circle class="dot" cx="628" cy="392" r="5"/>
+</g></svg>
+<i class="anc" data-for="main_front" style="left:36.76%;top:86.32%"></i>
+<i class="anc" data-for="main_back" style="left:36.76%;top:32.82%"></i>
+<i class="anc" data-for="bar_vip" style="left:22.35%;top:18.46%"></i>
+<i class="anc" data-for="bar_12" style="left:66.47%;top:19.49%"></i>
+<i class="anc" data-for="arena" style="left:91.18%;top:59.49%"></i>
+<i class="anc" data-for="bar_13" style="left:69.12%;top:49.57%"></i>
+<i class="anc" data-for="ultra_vip" style="left:69.41%;top:76.92%"></i></div></div>
+  <div class="labels"><div class="lab hot" id="lab-main_front" style="translate:-50% -50%"><div class="card"><span class="nm">Stage A · Front pen</span><span class="row"><b class="pct">84%</b><span class="ppl">2,027 people</span></span><span class=pill>Crowded</span></div></div>
+<div class="lab" id="lab-main_back" style="translate:-50% -112%"><div class="card"><span class="nm">Stage A · Field</span><span class="row"><b class="pct">21%</b><span class="ppl">512 people</span></span></div></div>
+<div class="lab" id="lab-bar_vip" style="translate:-40% -125%"><div class="card"><span class="nm">VIP bars</span><span class="row"><b class="pct">16%</b><span class="ppl">13 people</span></span></div></div>
+<div class="lab" id="lab-bar_12" style="translate:-50% -125%"><div class="card"><span class="nm">BAR 12</span><span class="row"><b class="pct">18%</b><span class="ppl">14 people</span></span></div></div>
+<div class="lab" id="lab-arena" style="translate:-40% -118%"><div class="card"><span class="nm">C · NIBIRU Arena</span><span class="row"><b class="pct">17%</b><span class="ppl">254 people</span></span></div></div>
+<div class="lab" id="lab-bar_13" style="translate:-96% -60%"><div class="card"><span class="nm">BAR 13</span><span class="row"><b class="pct">20%</b><span class="ppl">41 people</span></span></div></div>
+<div class="lab" id="lab-ultra_vip" style="translate:-50% 18%"><div class="card"><span class="nm">Ultra VIP deck</span><span class="row"><b class="pct">20%</b><span class="ppl">61 people</span></span></div></div></div>
+  <p class="legend"><span>fewer people</span><span class="ramp" aria-hidden="true"></span><span>packed</span><span class="key"><i class="d"></i>fans on a quest</span><span class="key"><i class="c"></i>camera count</span></p>
+  <p class="chip"><i></i>Live crowd heat map</p>
+</section>
+<section class="quests" aria-labelledby="q-h">
+  <header class="qhead"><h2 id="q-h">Quests</h2><span class="count">1 to approve · 1 live</span></header>
+  <h3>Waiting for your approval</h3>
+  <article class="quest draft">
+    <p class="kind">Go quest · proof is a wristband tap</p>
+    <h4>Skip the crush: VIP bars</h4>
+    <p class="why">Front pen at 1.10 people/m² on camera. VIP bars are quiet: 0 taps a minute.</p>
+    <p class="route"><span>Stage A · Front pen</span><svg viewBox="0 0 24 12" aria-hidden="true"><path d="M1 6h20M16 1l5 5-5 5"/></svg><span>VIP bars</span><em>3 min walk</em></p>
+    <dl><div><dt>Reward</dt><dd>A free drink</dd></div><div><dt>Slots</dt><dd>24</dd></div><div><dt>Offered to</dt><dd>whole groups</dd></div></dl>
+    <div class="actions"><button class="go" type="button">Approve</button><button type="button">Edit</button><button type="button">Reject</button></div>
+  </article>
+  <h3>Live</h3>
+  <article class="quest live">
+    <p class="kind">Clip quest · proof is a video</p>
+    <h4>Film the festival, not the stage</h4>
+    <p class="route"><span>Stage A · Field</span><svg viewBox="0 0 24 12" aria-hidden="true"><path d="M1 6h20M16 1l5 5-5 5"/></svg><span>Ultra VIP deck</span><em>2.5 min walk</em></p>
+    <div class="prog" role="img" aria-label="49 of 107 accepted, 22 arrived"><i style="width:45.8%"></i><i class="in" style="width:20.6%"></i></div>
+    <p class="nums"><b>49</b> of 107 accepted · <b>22</b> arrived <span class="sim">simulated</span><span class="left">1:56 left</span></p>
+  </article>
+</section></div><script>
+// labels are flat HTML placed at the projected position of their anchor on the tilted ground
+function place(){const k=Math.min(innerWidth/1920,innerHeight/1080),app=document.querySelector('.app');app.style.transform='scale('+k+')';const m=document.querySelector('.map').getBoundingClientRect();document.querySelectorAll('.anc').forEach(a=>{const r=a.getBoundingClientRect(),l=document.getElementById('lab-'+a.dataset.for);l.style.left=(r.left-m.left)/k+'px';l.style.top=(r.top-m.top)/k+'px';});}
+addEventListener('resize',place);addEventListener('load',place);place();
+</script></body></html>

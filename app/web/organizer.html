@@ -4,16 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quest Control</title>
+<link rel="preload" href="/assets/anton-400-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/organizer.css">
 </head>
 <body>
 <header class="top">
   <div class="brand">
     <div class="clock" id="clock">--:--</div>
-    <div class="brand-text">
-      <div class="fest" id="festival">Festival</div>
-      <div class="sub"><span id="modeflag" class="modeflag" hidden>demo data</span></div>
-    </div>
+    <div class="fest" id="festival">Festival</div>
+    <span id="modeflag" class="modeflag" hidden>demo data</span>
   </div>
   <div class="autopilot" id="autopilot">
     <button class="switch" id="ap-switch" role="switch" aria-checked="false" aria-label="Autopilot"><span class="knob"></span></button>
@@ -37,11 +37,10 @@
       </div>
       <div id="sees-body">
         <div class="camview" id="camview"></div>
-        <div class="camcap"><span id="cam-cap">Camera</span><span id="cam-chip"></span></div>
-        <div class="subh">Areas</div>
+        <div class="camcap"><span id="cam-cap">Camera</span><span id="cam-chip" class="camlive"></span></div>
         <div id="areas"></div>
         <div id="bars-block">
-          <div class="subh" id="bars-title">Bars &middot; taps per minute</div>
+          <div class="subh split" id="bars-title"><span>Bar</span><span>Taps a minute</span></div>
           <ul id="bars" class="bars"></ul>
         </div>
         <div id="taps-block">
@@ -53,19 +52,19 @@
   </aside>
 
   <section class="col centre" id="centre">
-    <div class="mapbox">
+    <div class="mapbox" id="mapbox">
+      <div class="status" id="status"><h1 id="status-head" role="status">Reading the crowd</h1><p id="status-sub"></p></div>
       <svg id="map" viewBox="0 0 1000 600" role="img" aria-label="Festival map with crowd levels"></svg>
-      <div id="hm" class="hm" hidden role="img" aria-label="Festival heat map: people per area"></div>
+      <div id="hm" class="hm" hidden role="group" aria-label="Festival heat map: people per area. Each area label is a button."></div>
+      <div class="zpop" id="zpop" role="dialog" aria-label="Ask for a quest for this area" hidden></div>
     </div>
     <div class="mapfoot">
       <div class="maplegend">
-        <span class="lg flat"><i style="background:var(--calm)"></i>Calm</span>
-        <span class="lg flat"><i style="background:var(--busy)"></i>Busy</span>
-        <span class="lg flat"><i style="background:var(--alarm)"></i>Crowded</span>
         <span class="lg heat">fewer people<i class="ramp"></i>packed</span>
-        <span class="lg dots"><i class="dot"></i>Fans on a quest</span>
+        <span class="lg dots"><i class="dot"></i>fans on a quest</span>
         <span class="lg" id="lg-src"></span>
       </div>
+      <span class="mapchip" id="mapchip"><i></i><span id="mapchip-t">Crowd map</span></span>
       <button class="morebtn" id="more-btn" type="button" aria-expanded="false" aria-controls="drawer"><span class="mchev" aria-hidden="true"></span>More</button>
     </div>
 

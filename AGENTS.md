@@ -104,6 +104,6 @@ notes = httpx.get(f"{pb}/api/collections/notes/records").json()["items"]
 - Many source lines are very long. Search with `grep -n ... | cut -c1-200`, and read with `sed -n 'A,Bp' file | cut -c1-240`, not whole files.
 - The command line starts the Beach, Please! site; `create_app()` and the tests use the test ground. Pass `--site default` for the old demo scripts.
 - The simulator's default-site crowd must stay bit-identical (the baseline check above); new crowd behaviour is switched on per site in `sim/src/site.js`.
-- A hidden or minimised simulator tab sends no camera frames. Only one simulator page can feed an app at a time (the second gets 409 `feed_busy`).
+- The feed simulator (`?feed=1`) keeps sending camera frames when its window is hidden, minimised or covered (a Web Worker clock drives the step, about 8 renders/s, see docs/FEED.md); it can still stop if the browser discards or freezes the tab or the OS suspends the browser. Only one simulator page can feed an app at a time (the second gets 409 `feed_busy`).
 - After changing how the Beach, Please! crowd stands or how the fixed camera sees it, re-run `app_check.mjs`: the camera thresholds were tuned on the rendered crowd (`sim/bench/BP_FEEDCAM.md`).
 - Pushing to `main` restarts the live demo. Check a commit the way the server runs it first: a clean clone, `python -m app.server --host 127.0.0.1 --port 3000 --no-camera --speed 10`, no `data/` folder.

@@ -206,7 +206,7 @@ class RealBackend:
             zones.append({
                 "id": z.id, "name": z.name, "kind": z.kind, "capacity": z.capacity,
                 "occupancy": w.occupancy(z.id), "fill": round(fill, 3),
-                "crowded": fill >= w.crowded_at(z.id), "shape": z.shape, "per_m2": w.per_m2(z.id),
+                "crowded": fill >= w.crowded_at(z.id), "suggest": self.engine.suggest_mode(z.id), "shape": z.shape, "per_m2": w.per_m2(z.id),
                 "source": "camera" if cam else "simulated", "simulated": not cam,
                 "camera_key": z.camera_key,
                 "idle": bool(z.terminals) and bool(self.taps.is_idle(z.id)),
@@ -309,6 +309,11 @@ class RealBackend:
     def reject(self, qid):
         r = self.engine.reject(qid)
         return {"ok": r["ok"], "reason": r.get("reason")}
+
+    def draft_for(self, zone_id, mode=None):
+        """The organizer clicked an area: a quest that moves people out of it or brings people to it (QuestEngine.draft_for)."""
+        r = self.engine.draft_for(zone_id, mode)
+        return {k: r[k] for k in ("ok", "quest_id", "mode", "reason") if k in r}
 
     def set_autopilot(self, on: bool):
         self.engine.autopilot = bool(on)
