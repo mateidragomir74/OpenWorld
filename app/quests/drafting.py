@@ -1,0 +1,252 @@
+"""Quest drafting. The engine builds `options` (allowed choices) and clamps whatever comes back."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from typing import Protocol
+
+TITLE_MAX = 40
+BODY_MAX = 140
+
+TASTE_LABEL = {"trap": "Trap fans", "pop": "Pop fans", "house": "House heads", "rock": "Rock fans", "manele": "Manele fans"}
+SHORT = {
+    None: "a quiet spot nearby",
+    "dispersal_angle": "a new angle",
+    "film_the_festival": "film the vibe",
+    "first_set_crew": "first-set crew",
+    "drop_your_clip": "drop your clip",
+}
+
+
+def fit(text: str, limit: int) -> str:
+    """Trim to `limit` characters on a word boundary."""
+    text = " ".join(str(text).split())
+    if len(text) <= limit:
+        return text
+    cut = text[: limit - 1]
+    if " " in cut[limit // 2:]:
+        cut = cut[: cut.rfind(" ")]
+    return cut.rstrip(" ,.;:-") + "…"
+
+
+class Drafter(Protocol):
+    def draft(self, options: dict) -> dict: ...
+
+
+class TemplateDrafter:
+    """Deterministic, no network. Used in tests and as the fallback for any other drafter."""
+
+    def draft(self, options: dict) -> dict:
+        trig = options["trigger"]
+        ft = trig.get("film_type")
+        dests = options["destinations"]
+        dest = min(dests, key=lambda d: (d["walk_min"], d["fill"], d["zone_id"]))
+        slots = min(dest["slot_ceiling"], max(1, int(options.get("default_slots") or dest["slot_ceiling"])))
+        walk = int(round(dest["walk_min"]))
+        pct = int(round(dest["fill"] * 100))
+        src = options.get("source_name", "here")
+        artist = options.get("artist", "the artist")
+        if ft == "dispersal_angle":
+            title = "A new angle from the side deck"
+            body = f"The front of {src} is packed. {dest['name']} is {walk} min away with room and a clear view. Film the stage from there."
+        elif ft == "film_the_festival":
+            title = "Film the festival, not the stage"
+            body = f"{dest['name']} is quiet right now. Walk {walk} min, film the vibe there and upload your clip."
+        elif ft == "first_set_crew":
+            title = f"Join the first-set crew: {artist}"
+            body = f"{artist} starts soon at {dest['name']}. Get the front rail and film the opening song."
+        elif ft == "drop_your_clip":
+            title = "Drop your clip"
+            body = f"That was {artist}! Upload your best clip from where you stood for a shot at the big screen."
+        else:
+            title = f"Skip the crush: {dest['name']}"
+            body = f"{src} is packed. {dest['name']} is {walk} min away and {pct}% full. Tap your wristband there to claim your reward."
+        variants = {}
+        for taste in list(options.get("taste_groups", {}))[:3]:
+            label = TASTE_LABEL.get(taste, taste.title())
+            variants[taste] = {
+                "title": fit(f"{label}: {SHORT.get(ft, 'a quiet spot nearby')}", TITLE_MAX),
+                "body": fit(f"{label}: {body}", BODY_MAX),
+            }
+        return {
+            "dest_zone": dest["zone_id"], "slots": slots, "tier_index": 0,
+            "title": fit(title, TITLE_MAX), "body": fit(body, BODY_MAX),
+            "variants": variants, "drafted_by": "template",
+        }
+
+
+SYSTEM_PROMPT = (
+    "You write push-notification copy for a music festival's quest system. "
+    "Reply with one JSON object and nothing else: no prose, no code fences."
+)
+
+PROMPT = """A festival zone is crowded and the system is inviting fans to a quieter place for a reward.
+Write the quest copy. Everything below is fictitious demo data.
+
+Situation:
+{situation}
+
+Return JSON with exactly these keys:
+- "title": at most {title_max} characters. Concrete and inviting, no emoji, no exclamation marks in a row.
+- "body": at most {body_max} characters. Say where to go, how far it is, and what to do there to claim the reward. Do not invent facts that are not in the situation.
+- "variants": an object with one entry for each of these music tastes: {tastes}. Each entry is {{"title": ..., "body": ...}} with the same limits, written so that a fan of that music feels it was meant for them. Do not name real artists or brands.
+- "slots": an integer from 1 to {slot_ceiling}: how many fans to invite. Fewer slots feel scarcer; the template suggests {default_slots}.
+- "tier_index": an integer from 0 to {max_tier}: which reward to start with (0 is the cheapest). The system raises it later if too few accept, so start low unless the zone is close to full.
+"""
+
+
+def _clean_env() -> dict:
+    """The environment for the `claude` child process: the basics Windows needs, and nothing from this
+    process that looks like a credential or session setting."""
+    keep = ("PATH", "USERPROFILE", "HOME", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT",
+            "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "TEMP", "TMP", "WINDIR", "PROGRAMDATA", "LANG")
+    env = {k: v for k, v in os.environ.items() if k.upper() in keep}
+    if "SYSTEMROOT" in {k.upper() for k in env}:
+        env["SystemRoot"] = next(v for k, v in env.items() if k.upper() == "SYSTEMROOT")
+    return env
+
+
+def extract_json(text: str) -> dict:
+    """Pull the first JSON object out of a model reply (tolerates code fences and stray prose)."""
+    text = str(text).strip()
+    start, depth, in_str, esc = text.find("{"), 0, False, False
+    if start < 0:
+        raise ValueError("no JSON object in reply")
+    for i in range(start, len(text)):
+        c = text[i]
+        if in_str:
+            esc = (c == "\\") and not esc
+            if c == '"' and not esc:
+                in_str = False
+            if c != "\\":
+                esc = False
+        elif c == '"':
+            in_str = True
+        elif c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return json.loads(text[start:i + 1])
+    raise ValueError("unterminated JSON object in reply")
+
+
+TASK = {
+    None: "walk to the destination and tap their wristband at a terminal there",
+    "dispersal_angle": "walk to the destination, film a short clip of the stage from that unusual angle, and upload it",
+    "film_the_festival": "walk to the destination, film a short clip of the festival there (not the stage), and upload it",
+    "first_set_crew": "go to the destination stage before the set starts, film the opening song from the front, and upload it",
+    "drop_your_clip": "stay where they are and upload the best clip they already filmed during the set that just ended",
+}
+
+
+def build_prompt(options: dict) -> str:
+    chosen = options.get("chosen") or (options.get("destinations") or [{}])[0]
+    trig = options.get("trigger", {})
+    tiers = [t["label"] for t in chosen.get("tiers", [])]
+    situation = {
+        "crowded_place": options.get("source_name"),
+        "what_the_fan_does": TASK.get(trig.get("film_type"), TASK[None]),
+        "destination": chosen.get("name"),
+        "destination_kind": chosen.get("kind"),
+        "destination_percent_full": int(round(float(chosen.get("fill", 0)) * 100)),
+        "walk_minutes": chosen.get("walk_min"),
+        "rewards_cheapest_first": tiers,
+        "paid_by_sponsor": chosen.get("sponsor_id"),
+        "artist_on_stage": options.get("artist"),
+        "fans_by_taste_in_crowded_place": options.get("taste_groups", {}),
+    }
+    tastes = list(options.get("taste_groups", {}))[:3]
+    return PROMPT.format(
+        situation=json.dumps(situation, ensure_ascii=False, indent=1), title_max=TITLE_MAX, body_max=BODY_MAX,
+        tastes=json.dumps(tastes), slot_ceiling=int(chosen.get("slot_ceiling", 1)),
+        default_slots=int(options.get("slots") or options.get("default_slots") or 1),
+        max_tier=max(0, len(tiers) - 1),
+    )
+
+
+def run_claude_cli(prompt: str, timeout_s: float, model: str = "haiku") -> str:
+    """Run the local `claude` command once and return the model's text. Raises on any failure."""
+    exe = shutil.which("claude")
+    if not exe:
+        raise RuntimeError("claude command not found")
+    cwd = tempfile.mkdtemp(prefix="quest-draft-")
+    try:
+        mcp = os.path.join(cwd, "no-mcp.json")
+        with open(mcp, "w", encoding="utf-8") as f:
+            f.write('{"mcpServers":{}}')
+        cmd = [exe, "-p", "--model", model, "--output-format", "json", "--no-session-persistence",
+               "--strict-mcp-config", "--mcp-config", mcp, "--disable-slash-commands", "--no-chrome",
+               "--tools", "", "--system-prompt", SYSTEM_PROMPT]
+        res = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8",
+                             timeout=timeout_s, env=_clean_env(), cwd=cwd)
+        line = next((ln for ln in res.stdout.splitlines() if ln.lstrip().startswith("{")), "")
+        data = json.loads(line)
+        if data.get("is_error") or not data.get("result"):
+            raise RuntimeError(str(data.get("result") or "empty reply")[:200])
+        return str(data["result"])
+    finally:
+        shutil.rmtree(cwd, ignore_errors=True)
+
+
+class ClaudeCliDrafter:
+    """Drafts with the local `claude` command without ever making the engine wait.
+
+    `draft()` returns the template result at once. When the engine has created the quest it calls
+    `on_drafted()`, which starts the model in a worker thread. Finished rewrites are collected by the
+    engine through `ready()` on a later tick and applied with `QuestEngine.revise_draft`, which clamps
+    them to the same limits as any other draft. Any failure leaves the template copy in place.
+    Only fictitious demo data goes into the prompt."""
+
+    def __init__(self, timeout_s: float = 25.0, fallback=None, model: str = "haiku", max_workers: int = 2, runner=None):
+        self.timeout_s = timeout_s
+        self.fallback = fallback or TemplateDrafter()
+        self.model = model
+        self.runner = runner or (lambda prompt: run_claude_cli(prompt, self.timeout_s, self.model))
+        self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="quest-draft")
+        self._lock = threading.Lock()
+        self._pending: set[str] = set()
+        self._ready: list[tuple[str, dict]] = []
+        self.failures: list[str] = []
+
+    def draft(self, options: dict) -> dict:
+        return self.fallback.draft(options)
+
+    def on_drafted(self, quest_id: str, options: dict) -> None:
+        with self._lock:
+            self._pending.add(quest_id)
+        self._pool.submit(self._work, quest_id, options)
+
+    def is_pending(self, quest_id: str) -> bool:
+        with self._lock:
+            return quest_id in self._pending
+
+    def ready(self) -> list[tuple[str, dict]]:
+        with self._lock:
+            out, self._ready = self._ready, []
+        return out
+
+    def rewrite(self, options: dict) -> dict:
+        """One blocking model call. Returns the parsed reply marked as drafted by the model."""
+        out = extract_json(self.runner(build_prompt(options)))
+        if not out.get("title") or not out.get("body"):
+            raise ValueError("reply is missing title or body")
+        out["drafted_by"] = "llm"
+        return out
+
+    def _work(self, quest_id: str, options: dict) -> None:
+        try:
+            out = self.rewrite(options)
+            with self._lock:
+                self._ready.append((quest_id, out))
+        except Exception as exc:  # keep the template copy
+            with self._lock:
+                self.failures.append(f"{quest_id}: {type(exc).__name__}: {str(exc)[:160]}")
+        finally:
+            with self._lock:
+                self._pending.discard(quest_id)

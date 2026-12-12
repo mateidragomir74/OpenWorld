@@ -1,0 +1,695 @@
+// Crowd simulation: agents, zones, steering. Fixed time step, seeded, deterministic. No three.js imports.
+// Ground coordinates are the Blender ones (x right, y towards the stage), metres.
+import { buildSite, SIDE_RECTS, BACK_POLY, STAGE } from './site.js';
+
+export const DT = 1 / 30;
+export const ZONE = { SIDE: 0, FRONT: 1, BACK: 2, BAR1: 3, BAR2: 4 };
+export const ZONE_NAMES = ['side', 'front', 'back', 'bar1', 'bar2'];
+export const MODE = { SETTLED: 0, MOVING: 1, WANDER: 2, EXITING: 3 };
+const CAP = 4800, MAXWP = 7;
+const BX0 = -64, BY0 = -52, CELL = 0.5, GW = Math.ceil(112 / CELL), GH = Math.ceil(70 / CELL);   // x -64..48, y -52..18
+const CX0 = -64, CY0 = -52, CC = 2.0, CGW = 56, CGH = 35;                                          // collider grid
+
+export function mulberry32(seed) {
+  let a = seed >>> 0;
+  const f = function () { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  f.get = () => a; f.set = (s) => { a = s >>> 0; };
+  return f;
+}
+
+export function pointInPoly(x, y, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+export function polyArea(poly) { let s = 0; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) s += poly[j][0] * poly[i][1] - poly[i][0] * poly[j][1]; return Math.abs(s) / 2; }
+
+function segSegDist(ax, ay, bx, by, cx, cy, dx, dy) {   // min distance between two segments
+  const d1x = bx - ax, d1y = by - ay, d2x = dx - cx, d2y = dy - cy;
+  const den = d1x * d2y - d1y * d2x;
+  if (Math.abs(den) > 1e-12) {
+    const t = ((cx - ax) * d2y - (cy - ay) * d2x) / den, u = ((cx - ax) * d1y - (cy - ay) * d1x) / den;
+    if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return 0;
+  }
+  return Math.min(ptSeg(ax, ay, cx, cy, dx, dy), ptSeg(bx, by, cx, cy, dx, dy), ptSeg(cx, cy, ax, ay, bx, by), ptSeg(dx, dy, ax, ay, bx, by));
+}
+function ptSeg(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+  let t = L2 > 0 ? ((px - ax) * dx + (py - ay) * dy) / L2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
+  return Math.hypot(px - (ax + dx * t), py - (ay + dy * t));
+}
+
+export class Crowd {
+  constructor(opts = {}) {
+    this.params = { front: 560, back: 470, total: 1400, barFill: 14, clump: 0.6, energy: 0.5, penW: 16, penD: 13, transferTime: 6, rush: 1 };
+    this.seed = opts.seed ?? 7;
+    this.stepCount = 0;
+    this.time = 0;
+    this.pending = [];
+    this.history = [];
+    this._alloc();
+    this.reset(this.seed, opts.params);
+  }
+
+  _alloc() {
+    const F = (n = CAP) => new Float64Array(n), I8 = () => new Int8Array(CAP);
+    this.x = F(); this.y = F(); this.vx = F(); this.vy = F(); this.hx = F(); this.hy = F();
+    this.v0 = F(); this.rad = F(); this.timer = F(); this.delay = F(); this.prop = F(); this.heading = F(); this.ftgt = F(); this.gid = new Int32Array(CAP);
+    this.alive = new Uint8Array(CAP); this.zone = I8(); this.mode = I8(); this.sit = new Uint8Array(CAP); this.aux = I8();
+    this.qslot = new Int16Array(CAP); this.uid = new Int32Array(CAP); this.wpn = new Uint8Array(CAP); this.wpi = new Uint8Array(CAP);
+    this.wpx = new Float64Array(CAP * MAXWP); this.wpy = new Float64Array(CAP * MAXWP);
+    this.px = F(); this.py = F(); this.elev = F(); this.steward = new Uint8Array(CAP); this.speed = F(); this.aux2 = new Uint8Array(CAP);
+    this.hnext = new Int32Array(CAP); this.hcell = new Int32Array(CAP);
+    this.head = new Int32Array(GW * GH);
+    this.ncount = new Int32Array(GW * GH + 1); this.nitems = new Int32Array(CAP);
+    this.nvx = F(); this.nvy = F();
+    this.cgrid = null;
+  }
+
+  // ------------------------------------------------------------------ setup
+  reset(seed = this.seed, params = {}) {
+    this.seed = seed;
+    this.rnd = mulberry32(seed * 7919 + 13);
+    Object.assign(this.params, params);
+    this.stepCount = 0; this.time = 0; this.pending = []; this.history = [];
+    this.alive.fill(0); this.head.fill(-1); this.hi = 0; this.freeList = []; this.nextUid = 1;
+    this.cnt = [0, 0, 0, 0, 0]; this.acc = 0; this.moveBudget = 0; this.flowRate = 0;
+    this._site(this.params.penW, this.params.penD);
+    this._fields();
+    this._normaliseTargets();
+    this._populate();
+  }
+
+  _site(w, d) {
+    this.site = buildSite(w, d);
+    const s = this.site;
+    this.params.penW = s.penW; this.params.penD = s.penD;
+    this.zonePolys = [null, s.pen, s.back, s.queues[0].poly, s.queues[1].poly];
+    this.zoneArea = this.zonePolys.map(p => (p ? polyArea(p) : 0));
+    this.qOwner = s.queues.map(q => new Int32Array(q.slots.length).fill(-1));
+    // collider grid
+    this.cgrid = Array.from({ length: CGW * CGH }, () => []);
+    const add = (kind, idx, x0, y0, x1, y1) => {
+      const i0 = Math.max(0, Math.floor((x0 - 0.7 - CX0) / CC)), i1 = Math.min(CGW - 1, Math.floor((x1 + 0.7 - CX0) / CC));
+      const j0 = Math.max(0, Math.floor((y0 - 0.7 - CY0) / CC)), j1 = Math.min(CGH - 1, Math.floor((y1 + 0.7 - CY0) / CC));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) this.cgrid[j * CGW + i].push([kind, idx]);
+    };
+    s.pieces.forEach((p, k) => add(0, k, Math.min(p[0], p[2]), Math.min(p[1], p[3]), Math.max(p[0], p[2]), Math.max(p[1], p[3])));
+    s.rects.forEach((r, k) => add(1, k, r[0], r[1], r[2], r[3]));
+    s.circles.forEach((c, k) => add(2, k, c[0] - c[2], c[1] - c[2], c[0] + c[2], c[1] + c[2]));
+    // route graph
+    const n = s.nodes.length;
+    const INF = 1e9;
+    // four route graphs: edges that run through the pen / the back area are only usable by people going to or from that zone
+    this.DM = []; this.NXM = [];
+    for (let mask = 0; mask < 4; mask++) {
+      const D = Array.from({ length: n }, () => new Float64Array(n).fill(INF)), NX = Array.from({ length: n }, () => new Int16Array(n).fill(-1));
+      for (let i = 0; i < n; i++) { D[i][i] = 0; NX[i][i] = i; }
+      for (const [a, b, kind] of s.edges) {
+        if ((kind === 'front' && !(mask & 1)) || (kind === 'back' && !(mask & 2))) continue;
+        const L = Math.hypot(s.nodes[a].x - s.nodes[b].x, s.nodes[a].y - s.nodes[b].y);
+        D[a][b] = D[b][a] = L; NX[a][b] = b; NX[b][a] = a;
+      }
+      for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+        if (D[i][k] + D[k][j] < D[i][j]) { D[i][j] = D[i][k] + D[k][j]; NX[i][j] = NX[i][k]; }
+      }
+      this.DM.push(D); this.NXM.push(NX);
+    }
+    this.penBox = [-s.penW / 2 - 0.9, s.pen[0][1] - 0.9, s.penW / 2 + 0.9, -0.1];
+  }
+
+  _fields() {   // clump blobs (per zone) and sit blobs; from a separate stream so control changes do not shift the main stream
+    const r = mulberry32(this.seed * 104729 + 5);
+    const blobs = (x0, y0, x1, y1, n, nearStage) => {
+      const b = [];
+      for (let i = 0; i < n; i++) {
+        const u = r(); const y = nearStage ? y1 - (y1 - y0) * Math.pow(r(), 1.5) : y0 + (y1 - y0) * r();
+        b.push({ x: x0 + (x1 - x0) * r(), y, s: u < 0.45 ? 0.6 + 0.4 * r() : 1.5 + 2.4 * r(), w: 0.6 + 0.8 * r() });
+      }
+      return b;
+    };
+    const s = this.site;
+    this.blobs = [null, blobs(-s.penW / 2, s.pen[0][1], s.penW / 2, -1, 26, true), blobs(-16, -34, 16, -14, 34, true), null, null];
+    this.sitBlobs = [];
+    for (let i = 0; i < 8; i++) this.sitBlobs.push({ x: -13 + 26 * r(), y: -32.5 + 11 * r(), s: 1.4 + 1.0 * r() });
+  }
+
+  _normaliseTargets() {
+    const p = this.params, s = this.site;
+    p.front = Math.max(0, Math.min(1200, Math.round(p.front)));
+    p.back = Math.max(0, Math.min(1200, Math.round(p.back)));
+    const capQ = s.queues.map(q => q.slots.length);
+    this.tgt = [0, p.front, p.back, Math.min(capQ[0], Math.round(p.barFill)), Math.min(capQ[1], Math.round(p.barFill))];
+    const used = this.tgt[1] + this.tgt[2] + this.tgt[3] + this.tgt[4];
+    p.total = Math.max(Math.round(p.total), used + 14);   // 8 stewards and 6 performers are always on site
+    if (p.total > CAP - 200) p.total = CAP - 200;
+    this.tgt[0] = Math.max(0, p.total - used);
+  }
+
+  // ------------------------------------------------------------------ geometry queries
+  zoneOfPoint(x, y) {
+    for (let z = 1; z <= 4; z++) if (pointInPoly(x, y, this.zonePolys[z])) return z;
+    return 0;
+  }
+
+  _blockedPoint(x, y, m) {
+    const gi = Math.floor((x - CX0) / CC), gj = Math.floor((y - CY0) / CC);
+    if (gi < 0 || gj < 0 || gi >= CGW || gj >= CGH) return false;
+    const s = this.site;
+    for (const [k, idx] of this.cgrid[gj * CGW + gi]) {
+      if (k === 0) { const p = s.pieces[idx]; if (ptSeg(x, y, p[0], p[1], p[2], p[3]) < m + 0.05) return true; }
+      else if (k === 1) { const r = s.rects[idx]; if (x > r[0] - m && x < r[2] + m && y > r[1] - m && y < r[3] + m) return true; }
+      else { const c = s.circles[idx]; if (Math.hypot(x - c[0], y - c[1]) < c[2] + m) return true; }
+    }
+    return false;
+  }
+
+  segBlocked(ax, ay, bx, by, m = 0.2) {
+    const s = this.site;
+    for (const p of s.pieces) if (segSegDist(ax, ay, bx, by, p[0], p[1], p[2], p[3]) < m) return true;
+    for (const r of s.rects) {   // segment vs expanded rect (sampled, fine at this scale)
+      const L = Math.hypot(bx - ax, by - ay), k = Math.max(2, Math.ceil(L / 0.4));
+      for (let i = 0; i <= k; i++) { const x = ax + (bx - ax) * i / k, y = ay + (by - ay) * i / k; if (x > r[0] - m && x < r[2] + m && y > r[1] - m && y < r[3] + m) return true; }
+    }
+    for (const c of s.circles) if (ptSeg(c[0], c[1], ax, ay, bx, by) < c[2] + m) return true;
+    return false;
+  }
+
+  _insideSideForbidden(x, y) {   // keep side people off the pen and its barriers
+    const b = this.penBox; return x > b[0] && x < b[2] && y > b[1] && y < b[3];
+  }
+
+  // ------------------------------------------------------------------ homes
+  _cellOf(x, y) {
+    const i = Math.floor((x - BX0) / CELL), j = Math.floor((y - BY0) / CELL);
+    return (i < 0 || j < 0 || i >= GW || j >= GH) ? -1 : j * GW + i;
+  }
+  _insertHome(i) { const c = this._cellOf(this.hx[i], this.hy[i]); this.hcell[i] = c; if (c < 0) return; this.hnext[i] = this.head[c]; this.head[c] = i; }
+  _removeHome(i) {
+    const c = this.hcell[i]; if (c < 0) return;
+    let k = this.head[c], prev = -1;
+    while (k >= 0) { if (k === i) { if (prev < 0) this.head[c] = this.hnext[k]; else this.hnext[prev] = this.hnext[k]; break; } prev = k; k = this.hnext[k]; }
+    this.hcell[i] = -1;
+  }
+  _nearestHomeDist(x, y, cap) {
+    const ci = Math.floor((x - BX0) / CELL), cj = Math.floor((y - BY0) / CELL), r = Math.ceil(cap / CELL);
+    let best = cap * cap;
+    for (let j = Math.max(0, cj - r); j <= Math.min(GH - 1, cj + r); j++) for (let i = Math.max(0, ci - r); i <= Math.min(GW - 1, ci + r); i++) {
+      for (let k = this.head[j * GW + i]; k >= 0; k = this.hnext[k]) { const dx = this.hx[k] - x, dy = this.hy[k] - y, d = dx * dx + dy * dy; if (d < best) best = d; }
+    }
+    return Math.sqrt(best);
+  }
+
+  _density(z, x, y) {   // placement weight in zone z, 0..~3
+    const c = this.params.clump, s = this.site;
+    if (z === ZONE.FRONT) {
+      const f = (-1 - y) / s.penD;                      // 0 at the stage barrier, 1 at the rear
+      let w = 0.45 + 1.7 * Math.pow(1 - f, 1.6);
+      let fld = 0; for (const b of this.blobs[1]) { const d2 = (x - b.x) ** 2 + (y - b.y) ** 2; fld += b.w * Math.exp(-d2 / (2 * b.s * b.s)); }
+      return w * ((1 - c) + c * (0.25 + 1.3 * Math.min(1, fld)));
+    }
+    if (z === ZONE.BACK) {
+      const f = (-14 - y) / 20;
+      let w = 0.7 + 0.8 * (1 - f);
+      const edge = Math.min(x + 16, 16 - x, y + 34); if (edge < 1.1) w += 1.0 * c;   // rows along the barriers
+      let fld = 0; for (const b of this.blobs[2]) { const d2 = (x - b.x) ** 2 + (y - b.y) ** 2; fld += b.w * Math.exp(-d2 / (2 * b.s * b.s)); }
+      return w * ((1 - c) + c * (0.04 + 1.9 * Math.min(1, fld)));
+    }
+    return 1;
+  }
+
+  _sampleHome(z, sit = false) {
+    const s = this.site, rnd = this.rnd;
+    let x0, y0, x1, y1;
+    if (z === ZONE.FRONT) { x0 = -s.penW / 2 + 0.3; x1 = s.penW / 2 - 0.3; y0 = s.pen[0][1] + 0.3; y1 = -1.3; }
+    else if (z === ZONE.BACK) { x0 = -15.6; x1 = 15.6; y0 = -33.6; y1 = -14.5; }
+    else {
+      // side: pick a rect by area
+      let tot = 0; for (const r of SIDE_RECTS) tot += (r[2] - r[0]) * (r[3] - r[1]);
+      let u = rnd() * tot, k = 0; for (; k < SIDE_RECTS.length - 1; k++) { const a = (SIDE_RECTS[k][2] - SIDE_RECTS[k][0]) * (SIDE_RECTS[k][3] - SIDE_RECTS[k][1]); if (u < a) break; u -= a; }
+      const r = SIDE_RECTS[k];
+      for (let t = 0; t < 40; t++) {
+        const x = r[0] + (r[2] - r[0]) * rnd(), y = r[1] + (r[3] - r[1]) * rnd();
+        if (this._blockedPoint(x, y, 0.3) || this._insideSideForbidden(x, y) || this._nearQueue(x, y)) continue;
+        return { x, y, rect: k };
+      }
+      return { x: (r[0] + r[2]) / 2, y: (r[1] + r[3]) / 2, rect: k };
+    }
+    const c = this.params.clump;
+    const K = sit ? 14 : Math.max(3, Math.round(18 - 16 * c));
+    let best = null, bd = -1;
+    for (let t = 0; t < K; t++) {
+      let x, y, ok = false;
+      for (let tries = 0; tries < 30 && !ok; tries++) {
+        if (sit) { const b = this.sitBlobs[(rnd() * this.sitBlobs.length) | 0]; x = b.x + (rnd() + rnd() + rnd() - 1.5) * b.s * 1.3; y = b.y + (rnd() + rnd() + rnd() - 1.5) * b.s * 1.3; }
+        else { x = x0 + (x1 - x0) * rnd(); y = y0 + (y1 - y0) * rnd(); if (rnd() * 3.2 > this._density(z, x, y)) continue; }
+        if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+        if (this._blockedPoint(x, y, 0.28)) continue;
+        ok = true;
+      }
+      if (!ok) continue;
+      const d = this._nearestHomeDist(x, y, sit ? 1.1 : 0.9);
+      if (d > bd) { bd = d; best = { x, y, d }; }
+      if (sit && bd > 0.85) break;
+    }
+    return best || { x: (x0 + x1) / 2 + (rnd() - 0.5) * 3, y: (y0 + y1) / 2 + (rnd() - 0.5) * 3 };
+  }
+  _nearQueue(x, y) { for (const q of this.site.queues) for (const p of q.poly) { /* cheap: poly bbox test below */ } for (const z of [3, 4]) { const poly = this.zonePolys[z]; if (pointInPoly(x, y, poly)) return true; } return false; }
+
+  _assignHome(i, z) {
+    const s = this.site;
+    this._removeHome(i);
+    if (z === ZONE.BAR1 || z === ZONE.BAR2) {
+      const qi = z - 3, own = this.qOwner[qi]; let k = 0; while (k < own.length && own[k] >= 0) k++;
+      if (k >= own.length) k = own.length - 1;
+      own[k] = i; this.qslot[i] = k; this.hx[i] = s.queues[qi].slots[k][0]; this.hy[i] = s.queues[qi].slots[k][1];
+      this.sit[i] = 0; this.timer[i] = 6 + 8 * this.rnd();
+      return;
+    }
+    this.qslot[i] = -1;
+    let sit = false;
+    if (z === ZONE.BACK) sit = this.rnd() < 0.1 + 0.1 * this.params.clump;
+    else if (z === ZONE.SIDE) sit = this.rnd() < 0.05;
+    let h = this._sampleHome(z, sit && z === ZONE.BACK);
+    if (z === ZONE.SIDE && this.alive[i] && this.hcell[i] !== undefined && (this.x[i] !== 0 || this.y[i] !== 0)) {   // a person sent to the sides picks a free spot near where they are
+      for (let t = 0; t < 7; t++) { const h2 = this._sampleHome(z, false); if (Math.hypot(h2.x - this.x[i], h2.y - this.y[i]) < Math.hypot(h.x - this.x[i], h.y - this.y[i])) h = h2; }
+    }
+    this.hx[i] = h.x; this.hy[i] = h.y;
+    this.aux[i] = h.rect ?? 0;
+    this._insertHome(i);
+    this.sit[i] = sit ? 1 : 0;
+    this._assignFacing(i, z);
+  }
+  // Where a settled person looks: mostly at the stage (within about 35 degrees); about a third stand in groups of 2 to 5 facing each other.
+  _assignFacing(i, z) {
+    const r = this.rnd, g = (r() + r() + r() - 1.5) * 0.5;              // roughly normal, sd 0.25 rad
+    this.ftgt[i] = Math.PI / 2 + Math.max(-0.61, Math.min(0.61, g * 1.5));
+    this.gid[i] = -1;
+    if (z === ZONE.BAR1 || z === ZONE.BAR2 || this.steward[i]) return;
+    if (r() > (z === ZONE.SIDE ? 0.55 : 0.34)) return;
+    const hx = this.hx[i], hy = this.hy[i], want = 1 + Math.floor(r() * 4);   // 1 to 4 partners
+    const ci = Math.floor((hx - BX0) / CELL), cj = Math.floor((hy - BY0) / CELL), R = Math.ceil(2.2 / CELL);
+    const cand = [];
+    for (let j = Math.max(0, cj - R); j <= Math.min(GH - 1, cj + R); j++) for (let k = Math.max(0, ci - R); k <= Math.min(GW - 1, ci + R); k++) {
+      for (let m = this.head[j * GW + k]; m >= 0; m = this.hnext[m]) {
+        if (m === i || !this.alive[m] || this.steward[m] || this.zone[m] !== z || this.gid[m] >= 0) continue;
+        const d = Math.hypot(this.hx[m] - hx, this.hy[m] - hy); if (d < 2.2) cand.push([d, m]);
+      }
+    }
+    if (!cand.length) return;
+    cand.sort((a, b) => a[0] - b[0]);
+    const mem = [i]; for (let q = 0; q < Math.min(want, cand.length); q++) mem.push(cand[q][1]);
+    let cx = 0, cy = 0; for (const m of mem) { cx += this.hx[m]; cy += this.hy[m]; } cx /= mem.length; cy /= mem.length;
+    const id = this.uid[i];
+    for (const m of mem) {
+      this.gid[m] = id;
+      const dx = cx - this.hx[m], dy = cy - this.hy[m];
+      if (Math.hypot(dx, dy) > 0.12) this.ftgt[m] = Math.atan2(dy, dx);
+      else { const o = mem.find(q => q !== m); this.ftgt[m] = Math.atan2(this.hy[o] - this.hy[m], this.hx[o] - this.hx[m]); }
+    }
+  }
+  _freeQueue(i) {
+    const q = this.qslot[i]; if (q < 0) return;
+    const z = this.zone[i]; if (z === ZONE.BAR1 || z === ZONE.BAR2) { const own = this.qOwner[z - 3]; if (own[q] === i) own[q] = -1; }
+    this.qslot[i] = -1;
+  }
+
+  // ------------------------------------------------------------------ agents
+  _spawn(x, y, z) {
+    let i = this.freeList.length ? this.freeList.pop() : this.hi++;
+    if (i >= CAP) { this.hi = CAP; return -1; }
+    const r = this.rnd;
+    this.alive[i] = 1; this.uid[i] = this.nextUid++; this.zone[i] = z; this.cnt[z]++;
+    this.x[i] = x; this.y[i] = y; this.px[i] = x; this.py[i] = y; this.steward[i] = 0; this.elev[i] = 0; this.vx[i] = 0; this.vy[i] = 0;
+    this.v0[i] = 1.05 + 0.4 * r(); this.rad[i] = 0.2 + 0.04 * r(); this.prop[i] = r(); this.timer[i] = 0; this.delay[i] = 0;
+    this.mode[i] = MODE.SETTLED; this.aux2[i] = 0; this.heading[i] = Math.PI / 2; this.ftgt[i] = Math.PI / 2; this.gid[i] = -1; this.wpn[i] = 0; this.wpi[i] = 0; this.sit[i] = 0; this.qslot[i] = -1; this.hcell[i] = -1; this.speed[i] = 0;
+    return i;
+  }
+  _kill(i) {
+    this._freeQueue(i); this._removeHome(i); this.cnt[this.zone[i]]--; this.alive[i] = 0; this.freeList.push(i);
+  }
+
+  _populate() {
+    const s = this.site;
+    for (let z = 1; z <= 4; z++) {
+      for (let k = 0; k < this.tgt[z]; k++) {
+        const i = this._spawn(0, 0, z); if (i < 0) break;
+        this._assignHome(i, z);
+        this.x[i] = this.px[i] = this.hx[i] + (this.rnd() - 0.5) * 0.1; this.y[i] = this.py[i] = this.hy[i] + (this.rnd() - 0.5) * 0.1;
+        this.heading[i] = z === ZONE.FRONT || z === ZONE.BACK ? this.ftgt[i] : this._queueHeading(z);
+      }
+    }
+    const spots = this._stewardSpots();
+    for (let k = 0; k < Math.min(spots.length, this.tgt[0]); k++) {
+      const i = this._spawn(spots[k][0], spots[k][1], 0); if (i < 0) break;
+      this.steward[i] = 1; this.hx[i] = spots[k][0]; this.hy[i] = spots[k][1]; this._insertHome(i); this.heading[i] = spots[k][2];
+    }
+    for (const [px, py] of [[-5, 3.6], [-2.2, 4.6], [3.3, 4.3], [-4.6, 6.2], [5.8, 3.4], [0.2, 3.0]]) {
+      const i = this._spawn(px, py, 0); if (i < 0) break;
+      this.steward[i] = 2; this.elev[i] = 1.5; this.hx[i] = px; this.hy[i] = py; this.heading[i] = -Math.PI / 2; this.mode[i] = MODE.SETTLED;
+    }
+    for (let k = this.cnt[0]; k < this.tgt[0]; k++) {
+      const i = this._spawn(0, 0, 0); if (i < 0) break;
+      this._assignHome(i, 0);
+      this.x[i] = this.px[i] = this.hx[i]; this.y[i] = this.py[i] = this.hy[i]; this.heading[i] = this.gid[i] >= 0 ? this.ftgt[i] : this.rnd() * Math.PI * 2;
+      if (!this.sit[i] && this.rnd() < 0.32) { this.mode[i] = MODE.WANDER; this.timer[i] = this.rnd() * 5; }
+    }
+    this.moveBudget = 0;
+  }
+  _stewardSpots() {
+    const s = this.site, hw = s.penW / 2, yb = s.pen[0][1], g = s.gates, cy = -1 - s.penD / 2, out = [];
+    const add = (x, y) => out.push([x, y, Math.atan2(cy - y, 0 - x)]);
+    add(-(hw + 1.1), -1.5); add(hw + 1.1, -1.5); add(-(hw + 1.2), g.gy + g.gh + 0.9); add(hw + 1.2, g.gy - g.gh - 0.9);
+    add(-(hw + 1.3), yb + 1.0); add(hw + 1.3, yb + 1.0); add(-(hw + 1.2), g.gy - g.gh - 1.0); add(hw + 1.2, g.gy + g.gh + 0.9);
+    return out;
+  }
+  _queueHeading(z) { return z === ZONE.BAR1 ? 0 : (this.rnd() < 0.5 ? 0 : -Math.PI / 2); }
+
+  // ------------------------------------------------------------------ routing
+  _route(i, dest) {
+    const s = this.site, N = s.nodes, n = N.length, px = this.x[i], py = this.y[i], hx = this.hx[i], hy = this.hy[i];
+    this.wpn[i] = 0; this.wpi[i] = 0;
+    const zfrom = this.zoneOfPoint(px, py);
+    const mask = ((dest === ZONE.FRONT || zfrom === ZONE.FRONT) ? 1 : 0) | ((dest === ZONE.BACK || zfrom === ZONE.BACK) ? 2 : 0);
+    const D = this.DM[mask], NX = this.NXM[mask];
+    let entries;
+    if (dest === ZONE.FRONT) entries = s.entries.front; else if (dest === ZONE.BACK) entries = s.entries.back;
+    else if (dest === ZONE.BAR1) entries = s.entries.bar1; else if (dest === ZONE.BAR2) entries = s.entries.bar2;
+    else entries = s.sideEntries;
+    // already inside the destination zone area: walk straight
+    if (dest >= 1 && zfrom === dest && !this.segBlocked(px, py, hx, hy, 0.15)) return;
+    const vis = (x, y, k) => !this.segBlocked(x, y, N[k].x, N[k].y, 0.18);
+    const startC = []; for (let k = 0; k < n; k++) if (Math.hypot(px - N[k].x, py - N[k].y) < 70 && vis(px, py, k)) startC.push(k);
+    const goalC = []; for (const k of entries) if (vis(hx, hy, k)) goalC.push(k);
+    let bestA = -1, bestB = -1, bc = 1e18;
+    const SC = startC.length ? startC : N.map((_, k) => k), GC = goalC.length ? goalC : entries;
+    for (const a of SC) for (const b of GC) {
+      const c = Math.hypot(px - N[a].x, py - N[a].y) + D[a][b] + Math.hypot(hx - N[b].x, hy - N[b].y);
+      if (c < bc) { bc = c; bestA = a; bestB = b; }
+    }
+    // direct line if it is free and shorter than the graph route
+    if (bc > Math.hypot(px - hx, py - hy) * 1.02 && !this.segBlocked(px, py, hx, hy, 0.18)) return;
+    const base = i * MAXWP; let cnt = 0, cur = bestA;
+    const push = (k) => { if (cnt < MAXWP) { this.wpx[base + cnt] = N[k].x + (this.rnd() - 0.5) * 0.8; this.wpy[base + cnt] = N[k].y + (this.rnd() - 0.5) * 0.8; cnt++; } };
+    push(cur);
+    while (cur !== bestB && cnt < MAXWP) { cur = NX[cur][bestB]; if (cur < 0) break; push(cur); }
+    this.wpn[i] = cnt;
+  }
+
+  _routeToExit(i) {
+    const s = this.site, N = s.nodes, px = this.x[i], py = this.y[i], goal = s.ids.EN;
+    const zf = this.zoneOfPoint(px, py), mask = (zf === ZONE.FRONT ? 1 : 0) | (zf === ZONE.BACK ? 2 : 0), D = this.DM[mask], NX = this.NXM[mask];
+    this.wpn[i] = 0; this.wpi[i] = 0;
+    let bestA = -1, bc = 1e18;
+    for (let k = 0; k < N.length; k++) { if (this.segBlocked(px, py, N[k].x, N[k].y, 0.18)) continue; const c = Math.hypot(px - N[k].x, py - N[k].y) + D[k][goal]; if (c < bc) { bc = c; bestA = k; } }
+    if (bestA < 0) bestA = 0;
+    const base = i * MAXWP; let cnt = 0, cur = bestA;
+    while (cnt < MAXWP) { this.wpx[base + cnt] = N[cur].x; this.wpy[base + cnt] = N[cur].y; cnt++; if (cur === goal) break; cur = NX[cur][goal]; if (cur < 0) break; }
+    this.wpn[i] = cnt;
+  }
+
+  // send agent i to zone `dest` (assigns the new home now; the agent walks there)
+  sendTo(i, dest, delay = 0) {
+    const zo = this.zone[i];
+    this._freeQueue(i); this.cnt[zo]--; this.zone[i] = dest; this.cnt[dest]++;
+    this._retarget(i, dest, delay + (this.sit[i] ? 0.9 : 0));
+  }
+  _retarget(i, dest, delay) {
+    this._assignHome(i, dest);
+    this.aux2[i] = this.sit[i]; this.sit[i] = 0;      // sit down on arrival
+    this.mode[i] = MODE.MOVING; this.v0[i] = (1.1 + 0.35 * this.rnd()) * this.params.rush;   // rush: walking speed factor for people sent to another zone
+    this.delay[i] = delay;
+    this._route(i, dest);
+  }
+  _targetsChanged() { this.flowRate = 0; }
+
+  // ------------------------------------------------------------------ control
+  set(params) {   // applied at the next step boundary
+    this.pending.push({ step: this.stepCount, params: { ...params } });
+  }
+  _apply(p) {
+    const P = this.params, old = { ...P };
+    for (const k of Object.keys(p)) if (k in P && typeof p[k] === 'number' && isFinite(p[k])) P[k] = p[k];
+    if (p.seed !== undefined && p.seed !== this.seed) { this.history.push({ step: this.stepCount, params: { ...p } }); this.reset(p.seed, P); return; }
+    if (P.penW !== old.penW || P.penD !== old.penD) this._resizePen();
+    if (P.clump !== old.clump) { /* new placements only */ }
+    this._normaliseTargets();
+    const imb = this._imbalance();
+    this.flowRate = Math.max(2.5, imb / Math.max(2, P.transferTime * 0.7));
+  }
+  _imbalance() { let s = 0; for (let z = 0; z < 5; z++) s += Math.abs(this.cnt[z] - this.tgt[z]); return s / 2; }
+
+  surge(share = 0.5) {   // move a share of the back area into the pen
+    const n = Math.round(this.cnt[ZONE.BACK] * share);
+    this.set({ front: this.params.front + n, back: this.params.back - n });
+  }
+  disperse(share = 0.5) {   // a share of the pen goes to the bar queues (as many as fit), the rest to the sides
+    const n = Math.round(this.cnt[ZONE.FRONT] * share);
+    this.set({ front: this.params.front - n, barFill: Math.max(this.params.barFill, Math.min(60, Math.ceil(n / 2))) });
+  }
+
+  _resizePen() {
+    this._site(this.params.penW, this.params.penD);
+    this._fields();
+    this.penBox = [-this.site.penW / 2 - 0.9, this.site.pen[0][1] - 0.9, this.site.penW / 2 + 0.9, -0.1];
+    // queues keep their slots (geometry is constant); re-home front people, move people standing in the new pen area out
+    const spots = this._stewardSpots(); let sk = 0;
+    for (let i = 0; i < this.hi; i++) {
+      if (!this.alive[i]) continue;
+      const z = this.zone[i];
+      if (this.steward[i] === 2) continue;
+      if (this.steward[i]) { const sp = spots[sk++ % spots.length]; this._removeHome(i); this.hx[i] = sp[0]; this.hy[i] = sp[1]; this._insertHome(i); this.x[i] = this.px[i] = sp[0]; this.y[i] = this.py[i] = sp[1]; this.heading[i] = sp[2]; continue; }
+      if (z === ZONE.BAR1 || z === ZONE.BAR2) { this.qOwner[z - 3][this.qslot[i]] = i; continue; }
+      const inBox = this.x[i] > this.penBox[0] && this.x[i] < this.penBox[2] && this.y[i] > this.penBox[1] && this.y[i] < this.penBox[3];
+      if (z === ZONE.FRONT) {
+        this._removeHome(i); this._assignHome(i, z); this.aux2[i] = 0; this.sit[i] = 0;
+        if (!pointInPoly(this.x[i], this.y[i], this.site.pen)) { this.x[i] = this.px[i] = this.hx[i]; this.y[i] = this.py[i] = this.hy[i]; }
+        else { this.mode[i] = MODE.MOVING; this.wpn[i] = 0; this.v0[i] = 1.1; }
+      } else if (inBox) {
+        this._removeHome(i); this._assignHome(i, z); this.x[i] = this.px[i] = this.hx[i]; this.y[i] = this.py[i] = this.hy[i]; this.mode[i] = MODE.SETTLED; this.vx[i] = this.vy[i] = 0;
+      } else if (z === ZONE.BACK || z === ZONE.SIDE) { this._removeHome(i); this._insertHome(i); }
+    }
+    for (let i = 0; i < this.hi; i++) if (this.alive[i] && (this.zone[i] === ZONE.BAR1 || this.zone[i] === ZONE.BAR2)) this._removeHome(i), this._insertHome(i);
+  }
+
+  // ------------------------------------------------------------------ step
+  _dispatch() {
+    const tgt = this.tgt, cnt = this.cnt;
+    this.moveBudget += this.flowRate * DT;
+    let guard = 0;
+    while (this.moveBudget >= 1 && guard++ < 40) {
+      let src = -1, dst = -1, se = 0, de = 0;
+      // do not count agents already walking out to the exit as present
+      for (let z = 0; z < 5; z++) { const d = cnt[z] - tgt[z]; if (d > se) { se = d; src = z; } if (-d > de && (z < 3 || true)) { de = -d; dst = z; } }
+      for (const z of [3, 4]) if (cnt[z] < tgt[z]) { dst = z; break; }
+      if (src < 0 && dst < 0) { this.moveBudget = 0; break; }
+      this.moveBudget -= 1;
+      if (src < 0) {   // spawn at the entrance
+        const i = this._spawn((this.rnd() - 0.5) * 4, -46.5 - this.rnd() * 1.5, dst); if (i < 0) break;
+        this._retarget(i, dst, this.rnd() * 0.5);
+        continue;
+      }
+      // choose the settled agent in src closest to the destination
+      let anchor;
+      if (dst === ZONE.FRONT) anchor = [0, -1 - this.site.penD / 2]; else if (dst === ZONE.BACK) anchor = [0, -20];
+      else if (dst === ZONE.BAR1) anchor = [14, -6]; else if (dst === ZONE.BAR2) anchor = [18, -19];
+      else if (dst >= 0) anchor = [0, -38]; else anchor = [0, -46];
+      if (dst === ZONE.SIDE || dst < 0) { anchor = src === ZONE.FRONT ? [(this.rnd() < 0.5 ? -1 : 1) * 14, -10] : src === ZONE.BACK ? [(this.rnd() < 0.5 ? -1 : 1) * 18, -24] : [0, -46]; }
+      let bi = -1, bs = 1e18;
+      for (let i = 0; i < this.hi; i++) {
+        if (!this.alive[i] || this.steward[i] || this.zone[i] !== src || (this.mode[i] !== MODE.SETTLED && this.mode[i] !== MODE.WANDER)) continue;
+        if (src >= 3 && this.qslot[i] !== -1 && this.qslot[i] !== this.qOwner[src - 3].length - 1 && this.qOwner[src - 3][this.qslot[i] + 1] >= 0) continue;
+        const sc = Math.hypot(this.x[i] - anchor[0], this.y[i] - anchor[1]) + this.rnd() * 5;
+        if (sc < bs) { bs = sc; bi = i; }
+      }
+      if (bi < 0) { this.moveBudget = Math.min(this.moveBudget, 0); break; }
+      if (dst < 0) { this._exit(bi); } else this.sendTo(bi, dst, this.rnd() * 1.5);
+    }
+  }
+  _exit(i) {
+    this._freeQueue(i); this._removeHome(i); this.mode[i] = MODE.EXITING; this.sit[i] = 0; this.delay[i] = this.rnd(); this.v0[i] = 1.2 + 0.3 * this.rnd();
+    this._routeToExit(i);
+  }
+
+  step() {
+    // apply queued control changes at the step boundary
+    if (this.pending.length) {
+      const list = this.pending; this.pending = [];
+      for (const c of list) { this.history.push({ step: this.stepCount, params: c.params }); this._apply(c.params); }
+    }
+    // despawn surplus / spawn deficits happen through _dispatch: surplus counts as excess in a zone with no deficit
+    this._dispatchExit();
+    this._dispatch();
+    this._queues();
+    this._move();
+    this.stepCount++; this.time += DT;
+  }
+  _dispatchExit() {   // zones above target with nowhere to send people: let them leave the site
+    const cnt = this.cnt, tgt = this.tgt;
+    let anyDef = false, ex = 0; for (let z = 0; z < 5; z++) { if (cnt[z] < tgt[z]) anyDef = true; if (cnt[z] > tgt[z]) ex += cnt[z] - tgt[z]; }
+    if (anyDef || ex === 0) return;
+    this.flowRate = Math.max(this.flowRate, 3);
+  }
+
+  _queues() {
+    const s = this.site;
+    for (let qi = 0; qi < 2; qi++) {
+      const own = this.qOwner[qi], slots = s.queues[qi].slots;
+      for (let k = 1; k < own.length; k++) {
+        if (own[k] >= 0 && own[k - 1] < 0) {
+          const i = own[k]; own[k - 1] = i; own[k] = -1; this.qslot[i] = k - 1; this.hx[i] = slots[k - 1][0]; this.hy[i] = slots[k - 1][1];
+          if (this.mode[i] === MODE.SETTLED) { this.mode[i] = MODE.MOVING; this.wpn[i] = 0; this.v0[i] = 0.9; }
+          this.delay[i] = Math.max(this.delay[i], 0.2 * this.rnd());
+        }
+      }
+      const f = own[0];
+      if (f >= 0 && this.mode[f] === MODE.SETTLED) {
+        this.timer[f] -= DT;
+        if (this.timer[f] <= 0 && this.cnt[qi + 3] > 0) this.sendTo(f, ZONE.SIDE, 0.1);
+      }
+    }
+  }
+
+  _gridBuild() {
+    const nc = this.ncount; nc.fill(0);
+    for (let i = 0; i < this.hi; i++) { if (!this.alive[i]) continue; const c = this._cellOf(this.x[i], this.y[i]); nc[(c < 0 ? 0 : c) + 1]++; }
+    for (let c = 0; c < GW * GH; c++) nc[c + 1] += nc[c];
+    const fill = this._fill || (this._fill = new Int32Array(GW * GH));
+    fill.fill(0);
+    for (let i = 0; i < this.hi; i++) { if (!this.alive[i]) continue; const c0 = this._cellOf(this.x[i], this.y[i]), c = c0 < 0 ? 0 : c0; this.nitems[nc[c] + fill[c]++] = i; }
+  }
+
+  _move() {
+    this._gridBuild();
+    const nc = this.ncount, ni = this.nitems, x = this.x, y = this.y, vx = this.vx, vy = this.vy;
+    const kv = 1 - Math.exp(-DT / 0.28);
+    for (let i = 0; i < this.hi; i++) {
+      if (!this.alive[i]) continue;
+      if (this.steward[i] === 2) { this.nvx[i] = this.nvy[i] = 0; continue; }
+      const mode = this.mode[i];
+      let dx = 0, dy = 0;       // desired velocity
+      if (this.delay[i] > 0) { this.delay[i] -= DT; }
+      else if (mode === MODE.SETTLED) {
+        const ex = this.hx[i] - x[i], ey = this.hy[i] - y[i], d = Math.hypot(ex, ey);
+        if (d > 0.03) { const sp = Math.min(0.5, d * 2.2); dx = ex / d * sp; dy = ey / d * sp; }
+      } else if (mode === MODE.WANDER) {
+        if (this.timer[i] > 0) { this.timer[i] -= DT; if (this.timer[i] <= 0) this._pickWander(i); }
+        else {
+          const ex = this.hx[i] - x[i], ey = this.hy[i] - y[i], d = Math.hypot(ex, ey);
+          if (d < 0.5) { this.timer[i] = 1.5 + 6 * this.rnd(); } else { dx = ex / d * this.v0[i] * 0.95; dy = ey / d * this.v0[i] * 0.95; }
+        }
+      } else {   // MOVING or EXITING
+        let tx, ty, last = false;
+        if (this.wpi[i] < this.wpn[i]) { tx = this.wpx[i * MAXWP + this.wpi[i]]; ty = this.wpy[i * MAXWP + this.wpi[i]]; }
+        else if (mode === MODE.EXITING) { tx = 0; ty = -47.5; last = true; }
+        else { tx = this.hx[i]; ty = this.hy[i]; last = true; }
+        const ex = tx - x[i], ey = ty - y[i], d = Math.hypot(ex, ey);
+        if (!last && d < 0.9) { this.wpi[i]++; }
+        else if (last && mode === MODE.EXITING && d < 1.5) { this._kill(i); continue; }
+        else if (last && d < 0.25) {
+          this.mode[i] = MODE.SETTLED;
+          if (this.aux2[i]) { this.sit[i] = 1; this.aux2[i] = 0; }
+          if (this.zone[i] === ZONE.SIDE && !this.sit[i] && this.rnd() < 0.3) { this.mode[i] = MODE.WANDER; this.timer[i] = 2 + 4 * this.rnd(); }
+        } else { const sp = last ? Math.min(this.v0[i], d * 1.6 + 0.15) : this.v0[i]; dx = ex / d * sp; dy = ey / d * sp; }
+      }
+      // separation from neighbours
+      let sx = 0, sy = 0;
+      const c0 = this._cellOf(x[i], y[i]);
+      if (c0 >= 0) {
+        const ci = c0 % GW, cj = (c0 / GW) | 0, ri = this.rad[i], mi = mode === MODE.SETTLED || mode === MODE.WANDER;
+        for (let j = Math.max(0, cj - 1); j <= Math.min(GH - 1, cj + 1); j++) for (let k = Math.max(0, ci - 1); k <= Math.min(GW - 1, ci + 1); k++) {
+          const c = j * GW + k;
+          for (let p = nc[c], e = nc[c + 1]; p < e; p++) {
+            const o = ni[p]; if (o === i) continue;
+            const ex = x[i] - x[o], ey = y[i] - y[o], d2 = ex * ex + ey * ey, R = ri + this.rad[o] + 0.06;
+            if (d2 >= R * R) continue;
+            let d = Math.sqrt(d2); if (d < 1e-4) { sx += (this.prop[i] - 0.5) * 0.2; sy += (this.prop[o] - 0.5) * 0.2; continue; }
+            let f = (R - d) * 4.0;
+            const mo = this.mode[o] === MODE.SETTLED || this.mode[o] === MODE.WANDER;
+            if (mi && !mo) f *= 1.6; else if (!mi && mo) f *= 0.55;
+            sx += ex / d * f; sy += ey / d * f;
+          }
+        }
+        const m = Math.hypot(sx, sy); if (m > 1.3) { sx *= 1.3 / m; sy *= 1.3 / m; }
+      }
+      this.nvx[i] = vx[i] + (dx + sx - vx[i]) * kv; this.nvy[i] = vy[i] + (dy + sy - vy[i]) * kv;
+      const m = Math.hypot(this.nvx[i], this.nvy[i]), cap = mode === MODE.SETTLED ? 0.9 : 1.9; if (m > cap) { this.nvx[i] *= cap / m; this.nvy[i] *= cap / m; }
+    }
+    for (let i = 0; i < this.hi; i++) {
+      if (!this.alive[i]) continue;
+      if (this.steward[i] === 2) { this.px[i] = x[i]; this.py[i] = y[i]; this.speed[i] = 0; continue; }
+      vx[i] = this.nvx[i]; vy[i] = this.nvy[i];
+      this.px[i] = x[i]; this.py[i] = y[i];
+      x[i] += vx[i] * DT; y[i] += vy[i] * DT;
+      this._collide(i);
+      const sp = Math.hypot(this.vx[i], this.vy[i]);
+      this.speed[i] += (sp - this.speed[i]) * 0.35;
+      if (sp > 0.12) { const h = Math.atan2(vy[i], vx[i]); let dh = h - this.heading[i]; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); this.heading[i] += dh * Math.min(1, DT * (sp > 0.5 ? 9 : 2.5)); }
+      else if (this.mode[i] === MODE.SETTLED && this.zone[i] !== ZONE.BAR1 && this.zone[i] !== ZONE.BAR2) {
+        // face the stage when standing around it
+        const tx = this.zone[i] === ZONE.FRONT || this.zone[i] === ZONE.BACK || this.gid[i] >= 0 ? this.ftgt[i] : this.heading[i];
+        let dh = tx - this.heading[i]; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); this.heading[i] += dh * DT * 0.6;
+      }
+      if (x[i] < -62) x[i] = -62; if (x[i] > 46) x[i] = 46; if (y[i] < -51) y[i] = -51; if (y[i] > 16) y[i] = 16;
+    }
+  }
+
+  _pickWander(i) {
+    const r = SIDE_RECTS[this.aux[i]] || SIDE_RECTS[0];
+    for (let t = 0; t < 20; t++) {
+      const gx = r[0] + (r[2] - r[0]) * this.rnd(), gy = r[1] + (r[3] - r[1]) * this.rnd();
+      if (this._blockedPoint(gx, gy, 0.3) || this._insideSideForbidden(gx, gy) || this._nearQueue(gx, gy)) continue;
+      if (this.segBlocked(this.x[i], this.y[i], gx, gy, 0.2)) continue;
+      this._removeHome(i); this.hx[i] = gx; this.hy[i] = gy; this._insertHome(i); return;
+    }
+    this.timer[i] = 2;
+  }
+
+  _collide(i) {
+    const s = this.site, r = this.rad[i] + 0.04;
+    for (let pass = 0; pass < 2; pass++) {
+      const gi = Math.floor((this.x[i] - CX0) / CC), gj = Math.floor((this.y[i] - CY0) / CC);
+      if (gi < 0 || gj < 0 || gi >= CGW || gj >= CGH) return;
+      for (const [k, idx] of this.cgrid[gj * CGW + gi]) {
+        let px = this.x[i], py = this.y[i];
+        if (k === 0) {
+          const p = s.pieces[idx], ax = p[0], ay = p[1], bx = p[2], by = p[3], dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+          let t = ((px - ax) * dx + (py - ay) * dy) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+          const cx = ax + dx * t, cy = ay + dy * t; let ex = px - cx, ey = py - cy; const d = Math.hypot(ex, ey);
+          if (d < r) {
+            if (d < 1e-6) { const L = Math.sqrt(L2); ex = -dy / L; ey = dx / L; } else { ex /= d; ey /= d; }
+            this.x[i] = cx + ex * r; this.y[i] = cy + ey * r;
+            const vn = this.vx[i] * ex + this.vy[i] * ey; if (vn < 0) { this.vx[i] -= vn * ex; this.vy[i] -= vn * ey; }
+          }
+        } else if (k === 1) {
+          const q = s.rects[idx], x0 = q[0] - r, y0 = q[1] - r, x1 = q[2] + r, y1 = q[3] + r;
+          if (px > x0 && px < x1 && py > y0 && py < y1) {
+            const dl = px - x0, dr = x1 - px, db = py - y0, dtp = y1 - py, m = Math.min(dl, dr, db, dtp);
+            if (m === dl) { this.x[i] = x0; if (this.vx[i] > 0) this.vx[i] = 0; } else if (m === dr) { this.x[i] = x1; if (this.vx[i] < 0) this.vx[i] = 0; }
+            else if (m === db) { this.y[i] = y0; if (this.vy[i] > 0) this.vy[i] = 0; } else { this.y[i] = y1; if (this.vy[i] < 0) this.vy[i] = 0; }
+          }
+        } else {
+          const c = s.circles[idx]; const ex = px - c[0], ey = py - c[1], d = Math.hypot(ex, ey), R = c[2] + r;
+          if (d < R) { const nx = d < 1e-6 ? 1 : ex / d, ny = d < 1e-6 ? 0 : ey / d; this.x[i] = c[0] + nx * R; this.y[i] = c[1] + ny * R; }
+        }
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ queries
+  countsInPolygons() {   // true counts: feet inside each zone polygon
+    const c = [0, 0, 0, 0, 0];
+    for (let i = 0; i < this.hi; i++) if (this.alive[i]) c[this.zoneOfPoint(this.x[i], this.y[i])]++;
+    return c;
+  }
+  get active() { let n = 0; for (let i = 0; i < this.hi; i++) n += this.alive[i]; return n; }
+  hash() {   // state fingerprint for determinism checks
+    let h = 2166136261 >>> 0;
+    const mix = (v) => { h ^= v | 0; h = Math.imul(h, 16777619) >>> 0; };
+    for (let i = 0; i < this.hi; i++) if (this.alive[i]) { mix(this.uid[i]); mix(Math.round(this.x[i] * 1000)); mix(Math.round(this.y[i] * 1000)); mix(this.zone[i]); mix(this.mode[i]); mix(this.sit[i]); }
+    return h >>> 0;
+  }
+}

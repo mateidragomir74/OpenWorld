@@ -1,0 +1,799 @@
+"""Quest lifecycle and guardrails. See docs/CONTRACT.md.
+
+Action methods (approve, reject, accept, complete) return a dict with `ok`, `reason` and `events`;
+tick() returns its own events. Nothing is buffered, so the caller broadcasts what it is handed.
+"""
+from __future__ import annotations
+
+import math
+import re
+
+from app.core.models import Quest, Reward, quest_public
+from app.quests.drafting import BODY_MAX, TITLE_MAX, TemplateDrafter, fit
+
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f  ]")
+
+
+def _clean_text(value, limit: int) -> str:
+    """Organizer text: strings only, control characters and newlines become spaces, trimmed to `limit`."""
+    if not isinstance(value, str):
+        return ""
+    return fit(_CONTROL.sub(" ", value), limit)
+
+LOW_FILL = 0.25            # a sponsor / quiet zone at or below this fill counts as idle for "film the festival"
+CREW_LOOKAHEAD_S = 900.0   # first_set_crew fires when an emerging set starts within 15 simulated minutes
+CREW_SLOTS = 30
+DROP_WINDOW_S = 600.0      # drop_your_clip fires for a set that ended in the last 10 simulated minutes
+DROP_SLOTS = 500
+OFFER_FACTOR = {"narrow": 2, "wide": 3}  # never offer to more than slots x factor fans
+KEY_GAP_S = 60.0           # pause before the same trigger can draft again after a close
+REJECT_BLOCK_S = 300.0     # pause before the same trigger can draft again after an organizer reject
+MIN_SPONSOR_SLOTS = 5      # a sponsor funds a quest only if its budget covers at least this many visitors
+MAIN_ZONE, DECK_ZONE = "main_front", "side_deck"
+GO_KINDS = ("bar", "food", "sponsor")  # destinations that have a wristband terminal
+REVOKING_REASONS = ("dest_filling",)   # closes that also cancel accepted-but-not-arrived fans
+
+
+class QuestEngine:
+    def __init__(self, world, clock, rng, drafter, taps=None):
+        self.world, self.clock, self.rng, self.drafter, self.taps = world, clock, rng, drafter, taps
+        self.th = world.config["thresholds"]
+        org = world.config.get("organizer", {})
+        self.autopilot: bool = bool(org.get("autopilot", False))
+        self.nightly_budget: float = float(org.get("nightly_budget", 0.0))
+        self._template = TemplateDrafter()
+        self._seq = 0
+        self._reset_state()
+
+    def _reset_state(self) -> None:
+        self._epoch = self.world.epoch
+        self._key_block: dict[tuple, float] = {}
+        self._used_sets: set[tuple] = set()      # (film_type, set_id) already drafted
+        self._ledger: dict[str, dict] = {}
+        self._clips: list[dict] = []
+        self._first_approval: dict[str, float] = {}
+        self._moved: dict[str, int] = {}
+        self._completions: dict[str, int] = {}
+        self._last_occ: dict[str, int] = {}
+        self.people_moved = 0
+
+    # ------------------------------------------------------------ small helpers
+    def _holders(self, q: Quest) -> list[str]:
+        return [f for f in q.accepted if f not in q.completed]
+
+    def _reserved(self, q: Quest) -> float:
+        return sum(q.reward_tiers[q.tier_at_accept[f]].cost for f in self._holders(q))
+
+    def _headroom(self, q: Quest) -> float:
+        return q.budget_cap - q.spent - self._reserved(q)
+
+    @staticmethod
+    def _is_crowd_quest(q: Quest) -> bool:
+        return q.film_type in (None, "dispersal_angle")
+
+    @staticmethod
+    def _is_self_quest(q: Quest) -> bool:
+        return q.source_zone == q.dest_zone
+
+    @staticmethod
+    def _key(source: str, kind: str, film_type: str | None) -> tuple:
+        return (source, kind, film_type)
+
+    def _open_keys(self) -> set:
+        return {self._key(q.source_zone, q.kind, q.film_type) for q in self.world.quests.values() if q.is_open}
+
+    def _limit_cap(self, zone_id: str) -> float:
+        return self.th["dest_limit"] * self.world.zones[zone_id].capacity
+
+    def _committed_in(self, dest: str, exclude: Quest | None = None) -> int:
+        """Arrivals still possible from quests already approved toward `dest`."""
+        n = 0
+        for q in self.world.quests.values():
+            if q is exclude or q.dest_zone != dest or q.source_zone == dest:
+                continue
+            if q.status == "active":
+                n += q.slots - len(q.completed)
+            elif q.status == "closed":
+                n += len(self._holders(q))
+        return n
+
+    def _ceiling(self, dest: str, film_type: str | None, exclude: Quest | None = None) -> int:
+        """Slot ceiling: min(max_slots, floor(free capacity below dest_limit x share)), 0 if nothing fits."""
+        if film_type == "drop_your_clip":
+            return DROP_SLOTS
+        free = self._limit_cap(dest) - self.world.occupancy(dest) - self._committed_in(dest, exclude)
+        if free < 1:
+            return 0
+        return min(int(self.th["max_slots"]), max(1, int(math.floor(free * self.th["slot_share_of_free_capacity"]))))
+
+    # ------------------------------------------------------------- budgets
+    def _nightly_remaining(self, exclude: Quest | None = None) -> float:
+        used = 0.0
+        for q in self.world.quests.values():
+            if q is exclude or q.sponsor_id or q.status in ("draft", "rejected"):
+                continue
+            used += q.budget_cap if q.status == "active" else q.spent + self._reserved(q)
+        return max(0.0, self.nightly_budget - used)
+
+    def _sponsor_committed(self, sid: str, exclude: Quest | None = None) -> float:
+        used = 0.0
+        for q in self.world.quests.values():
+            if q is exclude or q.sponsor_id != sid or q.status in ("draft", "rejected"):
+                continue
+            fee = q.fee_per_clip if q.proof == "clip" else q.fee_per_visitor
+            unit = max(t.cost for t in q.reward_tiers) + fee
+            pending = (q.slots - len(q.completed)) if q.status == "active" else len(self._holders(q))
+            used += q.spent + q.fee_earned + pending * unit
+        return used
+
+    def _sponsor_slots(self, s: dict, unit_fee: float, reward_cost: float) -> int:
+        unit = reward_cost + unit_fee
+        remaining = s["budget"] - self._sponsor_committed(s["id"])
+        return 10 ** 6 if unit <= 0 else max(0, int(remaining // unit))
+
+    # ------------------------------------------------------------- rewards
+    @staticmethod
+    def _reward(d: dict, funded_by: str) -> Reward:
+        return Reward(kind=d["kind"], label=d["label"], cost=float(d["cost"]), funded_by=funded_by)
+
+    def _sponsor_for(self, dest_id: str, proof: str) -> dict | None:
+        z = self.world.zones[dest_id]
+        for s in self.world.sponsors.values():
+            funds = s.get("zone_id") == dest_id or (s.get("zone_id") is None and z.kind in s.get("funds_kinds", ["bar"]))
+            if not funds:
+                continue
+            fee = s["fee_per_clip"] if proof == "clip" else s["fee_per_visitor"]
+            if self._sponsor_slots(s, fee, s["reward"]["cost"]) >= MIN_SPONSOR_SLOTS:
+                return s
+        return None
+
+    def _tiers(self, dest_id: str, film_type: str | None, proof: str) -> tuple[list[Reward], dict | None]:
+        z = self.world.zones[dest_id]
+        venue = self.world.config["venue_rewards"]
+        if film_type in (None, "film_the_festival"):
+            s = self._sponsor_for(dest_id, proof)
+            if s:
+                return [self._reward(s["reward"], f"sponsor:{s['id']}")], s
+            return [self._reward(d, f"venue:{dest_id}") for d in venue.get(z.kind, [])], None
+        if film_type == "dispersal_angle":
+            return [self._reward(d, f"venue:{dest_id}") for d in venue.get("viewpoint", [])], None
+        if film_type == "first_set_crew":
+            return [self._reward(d, f"venue:{dest_id}") for d in venue.get("stage", [])], None
+        status = [d for d in venue.get("viewpoint", []) if d["kind"] == "status"][:1]
+        return [self._reward(d, "organizer") for d in status], None
+
+    def _dest_option(self, dest_id: str, source_id: str, film_type: str | None, proof: str) -> dict | None:
+        tiers, sponsor = self._tiers(dest_id, film_type, proof)
+        if not tiers:
+            return None
+        ceiling = self._ceiling(dest_id, film_type)
+        if sponsor:
+            fee = sponsor["fee_per_clip"] if proof == "clip" else sponsor["fee_per_visitor"]
+            ceiling = min(ceiling, self._sponsor_slots(sponsor, fee, max(t.cost for t in tiers)))
+        if ceiling < 1:
+            return None
+        z = self.world.zones[dest_id]
+        return {
+            "zone_id": dest_id, "name": z.name, "kind": z.kind, "fill": round(self.world.fill(dest_id), 4),
+            "walk_min": self.world.walk_minutes(source_id, dest_id), "slot_ceiling": ceiling,
+            "tiers": [{"kind": t.kind, "label": t.label, "cost": t.cost, "funded_by": t.funded_by} for t in tiers],
+            "sponsor_id": sponsor["id"] if sponsor else None,
+        }
+
+    # ---------------------------------------------------------------- tick
+    def tick(self) -> list[dict]:
+        now = self.clock.now()
+        if self._epoch != self.world.epoch:
+            self._reset_state()
+        ev: list[dict] = []
+        self._apply_revisions(ev)
+        self._expire_holders(now, ev)
+        self._maintain(now, ev)
+        self._escalate(now, ev)
+        self._triggers(now, ev)
+        if self.autopilot:
+            pending = getattr(self.drafter, "is_pending", lambda _qid: False)
+            for q in [q for q in self.world.quests.values() if q.status == "draft"]:
+                if not pending(q.id):  # give a background drafter its chance before auto-approving
+                    ev.extend(self.approve(q.id, by="autopilot")["events"])
+        self._offers(now, ev)
+        self._zone_updates(now, ev)
+        return ev
+
+    def _zone_updates(self, now: float, ev: list[dict]) -> None:
+        for zid, z in self.world.zones.items():
+            occ = self.world.occupancy(zid)
+            if self._last_occ.get(zid) != occ:
+                self._last_occ[zid] = occ
+                ev.append({"type": "zone_update", "t": now, "zone_id": zid, "occupancy": occ,
+                           "fill": round(occ / z.capacity, 4), "simulated": zid not in self.world.camera_driven})
+
+    # --------------------------------------------------------- holders / close
+    def _release(self, q: Quest, fan_id: str, reason: str, ev: list[dict], cooldown: bool = True) -> None:
+        now = self.clock.now()
+        q.accepted.pop(fan_id, None)
+        q.tier_at_accept.pop(fan_id, None)
+        q.released.add(fan_id)
+        fan = self.world.fans[fan_id]
+        if fan.active_quest_id == q.id:
+            fan.active_quest_id = None
+        if cooldown:
+            fan.cooldown_until = max(fan.cooldown_until, now + self.th["cooldown_s"])
+        ev.append({"type": "quest_slot_released", "t": now, "quest_id": q.id, "fan_id": fan_id, "reason": reason,
+                   "simulated": fan.kind == "sim"})
+
+    def _expire_holders(self, now: float, ev: list[dict]) -> None:
+        for q in self.world.quests.values():
+            if q.status not in ("active", "closed") or len(q.accepted) == len(q.completed):
+                continue
+            for fid in self._holders(q):
+                if now >= q.accepted[fid] + q.time_limit_s:
+                    self._release(q, fid, "timeout", ev)
+
+    def _close(self, q: Quest, reason: str, ev: list[dict]) -> None:
+        now = self.clock.now()
+        q.status, q.closed_reason = "closed", reason
+        self._key_block[self._key(q.source_zone, q.kind, q.film_type)] = now + KEY_GAP_S
+        kind = q.reward.kind  # fans who never took the offer count as ignoring this reward kind
+        for fid in q.offered_to:
+            if fid not in q.accepted and fid not in q.released:
+                self.world.fans[fid].reward_pref.setdefault(kind, [1.0, 1.0])[1] += 1
+        if reason in REVOKING_REASONS:
+            for fid in self._holders(q):
+                self._release(q, fid, reason, ev, cooldown=False)
+        ev.append({"type": "quest_closed", "t": now, "quest_id": q.id, "reason": reason, "status": "closed",
+                   "completed": len(q.completed), "simulated": True})
+
+    def _reject_draft(self, q: Quest, reason: str | None, ev: list[dict], block: float = KEY_GAP_S) -> None:
+        now = self.clock.now()
+        q.status, q.closed_reason = "rejected", reason
+        self._key_block[self._key(q.source_zone, q.kind, q.film_type)] = now + block
+        ev.append({"type": "quest_closed", "t": now, "quest_id": q.id, "reason": reason, "status": "rejected",
+                   "simulated": True})
+
+    def _stale_set_draft(self, q: Quest, now: float) -> bool:
+        s = next((s for s in self.world.timetable if s["id"] == q.set_id), None)
+        if s is None:
+            return False
+        start, end = self.world.set_window(s)
+        if q.film_type == "drop_your_clip":
+            return now > end + DROP_WINDOW_S
+        return q.film_type == "first_set_crew" and now >= start
+
+    def _maintain(self, now: float, ev: list[dict]) -> None:
+        w, th = self.world, self.th
+        for q in list(w.quests.values()):
+            if q.status == "draft":
+                if not self._is_self_quest(q) and w.fill(q.dest_zone) >= th["dest_limit"]:
+                    self._reject_draft(q, "dest_filling", ev)
+                elif self._is_crowd_quest(q) and w.fill(q.source_zone) <= th["cleared"]:
+                    self._reject_draft(q, "source_cleared", ev)
+                elif q.set_id and self._stale_set_draft(q, now):
+                    self._reject_draft(q, "expired", ev)
+            elif q.status == "active":
+                reason = None
+                if not self._is_self_quest(q) and w.fill(q.dest_zone) >= th["dest_limit"]:
+                    reason = "dest_filling"
+                elif now >= q.approved_at + q.offer_window_s:
+                    reason = "expired"
+                elif self._is_crowd_quest(q) and w.fill(q.source_zone) <= th["cleared"]:
+                    reason = "source_cleared"
+                elif q.reward.cost > 0 and self._headroom(q) < q.reward.cost:
+                    reason = "budget"
+                if reason:
+                    self._close(q, reason, ev)
+
+    # ---------------------------------------------------------- escalation
+    def _escalate(self, now: float, ev: list[dict]) -> None:
+        th = self.th
+        for q in self.world.quests.values():
+            if q.status != "active" or q.next_escalation_at is None or now < q.next_escalation_at:
+                continue
+            q.next_escalation_at = now + th["escalate_every_s"]
+            n = len(q.accepted)
+            if n >= q.slots or not q.offered_to or n / q.slots >= th["escalate_below"]:
+                continue
+            nxt = q.tier_index + 1
+            need = max(1, math.ceil(q.slots * th["escalate_below"]) - n)
+            if nxt < len(q.reward_tiers) and self._headroom(q) >= need * q.reward_tiers[nxt].cost:
+                q.tier_index = nxt
+                q.escalations += 1
+                ev.append({"type": "quest_escalated", "t": now, "quest_id": q.id, "action": "raise",
+                           "tier_index": nxt, "reward": q.reward.label, "accepted": n, "slots": q.slots,
+                           "simulated": True})
+            elif q.audience == "narrow" and q.variants and not q.taste_filter:
+                q.audience = "wide"
+                q.escalations += 1
+                ev.append({"type": "quest_escalated", "t": now, "quest_id": q.id, "action": "widen",
+                           "tier_index": q.tier_index, "accepted": n, "slots": q.slots, "simulated": True})
+
+    # ------------------------------------------------------------ triggers
+    def _busiest_near(self, dest: str) -> str | None:
+        best, best_occ = None, 0
+        for zid, z in self.world.zones.items():
+            if zid == dest or z.kind == "gate" or not self.world._by_zone[zid]:
+                continue
+            if self.world.walk_minutes(zid, dest) > self.th["max_walk_min"]:
+                continue
+            occ = self.world.occupancy(zid)
+            if occ > best_occ:
+                best, best_occ = zid, occ
+        return best
+
+    def _bar_idle(self, zid: str) -> bool:
+        return self.taps is not None and self.world.zones[zid].kind == "bar" and self.taps.is_idle(zid)
+
+    def _triggers(self, now: float, ev: list[dict]) -> None:
+        w, th = self.world, self.th
+        open_keys = self._open_keys()
+
+        def free(key: tuple) -> bool:
+            return key not in open_keys and self._key_block.get(key, 0.0) <= now
+
+        def draft(kind, film_type, proof, source, opts, default_slots, trigger, **kw) -> None:
+            if self._draft(now, ev, kind, film_type, proof, source, opts, default_slots, trigger, **kw):
+                open_keys.add(self._key(source, kind, film_type))
+
+        # go quests and the dispersal angle: a crowded source
+        for src, z in w.zones.items():
+            f = w.fill(src)
+            if f < th["crowded"]:
+                continue
+            excess = max(1, w.occupancy(src) - int(th["cleared"] * z.capacity))
+            trig = {"type": "crowded", "source_fill": round(f, 3)}
+            if free(self._key(src, "go", None)):
+                opts = []
+                for dest, dz in w.zones.items():
+                    if dest == src or dz.kind not in GO_KINDS or not dz.terminals:
+                        continue
+                    if w.walk_minutes(src, dest) > th["max_walk_min"]:
+                        continue
+                    df = w.fill(dest)
+                    if df >= th["dest_limit"] or not (df <= th["dest_available"] or self._bar_idle(dest)):
+                        continue
+                    o = self._dest_option(dest, src, None, "tap")
+                    if o:
+                        opts.append(o)
+                if opts:
+                    draft("go", None, "tap", src, opts, excess, trig)
+            if src == MAIN_ZONE and DECK_ZONE in w.zones and free(self._key(src, "film", "dispersal_angle")) \
+                    and w.fill(DECK_ZONE) <= th["dest_available"] and w.walk_minutes(src, DECK_ZONE) <= th["max_walk_min"]:
+                o = self._dest_option(DECK_ZONE, src, "dispersal_angle", "clip")
+                if o:
+                    draft("film", "dispersal_angle", "clip", src, [o], excess, trig)
+
+        # film the festival: a sponsor or quiet viewpoint is idle / low
+        cands = []
+        for dest, dz in w.zones.items():
+            if dz.kind not in ("sponsor", "viewpoint"):
+                continue
+            idle = bool(dz.terminals) and self.taps is not None and self.taps.is_idle(dest)
+            if w.fill(dest) <= LOW_FILL or idle:
+                cands.append((0 if dz.kind == "sponsor" else 1, w.fill(dest), dest))
+        for _, _, dest in sorted(cands):
+            if w.fill(dest) >= th["dest_limit"]:
+                continue
+            src = self._busiest_near(dest)
+            if src is None or not free(self._key(src, "film", "film_the_festival")):
+                continue
+            o = self._dest_option(dest, src, "film_the_festival", "clip")
+            if o:
+                draft("film", "film_the_festival", "clip", src, [o], int(th["max_slots"]),
+                      {"type": "idle_zone", "dest_fill": o["fill"]})
+                break  # one new film-the-festival draft per tick
+
+        # timetable: first-set crew and drop your clip
+        for s in w.timetable:
+            start, end = w.set_window(s)
+            if s.get("emerging") and 0 < start - now <= CREW_LOOKAHEAD_S and ("first_set_crew", s["id"]) not in self._used_sets \
+                    and w.fill(s["zone_id"]) <= th["dest_available"]:
+                src = self._busiest_near(s["zone_id"])
+                if src and free(self._key(src, "film", "first_set_crew")):
+                    o = self._dest_option(s["zone_id"], src, "first_set_crew", "clip")
+                    if o:
+                        self._used_sets.add(("first_set_crew", s["id"]))
+                        draft("film", "first_set_crew", "clip", src, [o], CREW_SLOTS,
+                              {"type": "set_soon", "set_id": s["id"], "starts_in_s": start - now},
+                              set_=s, taste_filter=list(s.get("tastes", [])))
+            if end <= now <= end + DROP_WINDOW_S and ("drop_your_clip", s["id"]) not in self._used_sets:
+                zid = s["zone_id"]
+                if free(self._key(zid, "film", "drop_your_clip")):
+                    o = self._dest_option(zid, zid, "drop_your_clip", "clip")
+                    if o:
+                        self._used_sets.add(("drop_your_clip", s["id"]))
+                        draft("film", "drop_your_clip", "clip", zid, [o], DROP_SLOTS,
+                              {"type": "set_ended", "set_id": s["id"], "ended_s_ago": now - end}, set_=s)
+
+    def _taste_groups(self, source: str, only: list[str] | None) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        for fid in self.world._by_zone[source]:
+            for t in self.world.fans[fid].tastes:
+                if only is None or t in only:
+                    counts[t] = counts.get(t, 0) + 1
+        return dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
+
+    def _draft(self, now, ev, kind, film_type, proof, source, dest_opts, default_slots, trigger,
+               set_=None, taste_filter=None) -> Quest | None:
+        w = self.world
+        taste_filter = taste_filter or []
+        groups = self._taste_groups(source, taste_filter or None) if film_type != "drop_your_clip" else {}
+        options = {
+            "trigger": {**trigger, "kind": kind, "film_type": film_type, "source_zone": source},
+            "source_zone": source, "source_name": w.zones[source].name,
+            "destinations": dest_opts, "default_slots": default_slots,
+            "taste_groups": groups,
+            "sponsor_budgets": {s["id"]: round(s["budget"] - self._sponsor_committed(s["id"]), 2) for s in w.sponsors.values()},
+            "artist": set_["artist"] if set_ else None,
+            "thresholds": dict(self.th),
+        }
+        try:
+            out = self.drafter.draft(options)
+            drafted_by = str(out.get("drafted_by", "llm"))
+            opt = {d["zone_id"]: d for d in dest_opts}.get(out.get("dest_zone"))
+        except Exception:
+            out, opt = None, None
+        if opt is None:  # drafter failed or chose something not allowed: use the template
+            out = self._template.draft(options)
+            drafted_by = "template"
+            opt = {d["zone_id"]: d for d in dest_opts}[out["dest_zone"]]
+        tiers, _ = self._tiers(opt["zone_id"], film_type, proof)
+        slots = max(1, min(int(out.get("slots") or default_slots), opt["slot_ceiling"]))
+        tier_index = max(0, min(int(out.get("tier_index") or 0), len(tiers) - 1))
+        variants = {}
+        for taste, v in (out.get("variants") or {}).items():
+            if taste in w.config.get("tastes", []) and isinstance(v, dict):
+                variants[taste] = {"title": fit(v.get("title", ""), TITLE_MAX), "body": fit(v.get("body", ""), BODY_MAX)}
+        sponsor = w.sponsors.get(opt["sponsor_id"]) if opt["sponsor_id"] else None
+        self._seq += 1
+        q = Quest(
+            id=f"q{self._seq}", kind=kind, film_type=film_type, proof=proof, source_zone=source,
+            dest_zone=opt["zone_id"], title=fit(out.get("title", ""), TITLE_MAX) or "Quest",
+            body=fit(out.get("body", ""), BODY_MAX), variants=variants, reward_tiers=tiers, tier_index=tier_index,
+            slots=slots, time_limit_s=float(self.th["time_limit_s"]),
+            offer_window_s=DROP_WINDOW_S if film_type == "drop_your_clip" else float(self.th["offer_window_s"]),
+            sponsor_id=sponsor["id"] if sponsor else None,
+            fee_per_visitor=sponsor["fee_per_visitor"] if sponsor and proof == "tap" else 0.0,
+            fee_per_clip=sponsor["fee_per_clip"] if sponsor and proof == "clip" else 0.0,
+            budget_cap=0.0, spent=0.0, status="draft", closed_reason=None, created_at=now, approved_at=None,
+            offered_to=set(), accepted={}, completed={}, drafted_by=drafted_by,
+            set_id=set_["id"] if set_ else None, taste_filter=taste_filter,
+            audience="wide" if film_type == "drop_your_clip" or taste_filter else "narrow",
+        )
+        w.quests[q.id] = q
+        ev.append({"type": "quest_drafted", "t": now, "quest": quest_public(q), "simulated": True})
+        hook = getattr(self.drafter, "on_drafted", None)
+        if hook:  # a slow drafter (the language model) rewrites the draft in the background
+            try:
+                hook(q.id, {**options, "chosen": opt, "template": out, "slots": slots, "tier_index": tier_index})
+            except Exception:
+                pass
+        return q
+
+    def revise_draft(self, quest_id: str, out: dict) -> dict:
+        """Apply a late drafter result (copy, slots, starting tier) to a quest that is still a draft.
+        Everything is clamped exactly as in `_draft`; the destination is never changed here."""
+        q = self.world.quests.get(quest_id)
+        if q is None:
+            return self._refuse("unknown_quest")
+        if q.status != "draft":
+            return self._refuse("not_draft")
+        if not isinstance(out, dict):
+            return self._refuse("bad_revision")
+        title, body = fit(out.get("title", ""), TITLE_MAX), fit(out.get("body", ""), BODY_MAX)
+        if not title or not body:
+            return self._refuse("bad_revision")
+        q.title, q.body = title, body
+        variants = {}
+        for taste, v in (out.get("variants") or {}).items():
+            if taste in self.world.config.get("tastes", []) and isinstance(v, dict) and v.get("title") and v.get("body"):
+                variants[taste] = {"title": fit(v["title"], TITLE_MAX), "body": fit(v["body"], BODY_MAX)}
+        if variants:
+            q.variants = variants
+        try:
+            ceiling = max(1, self._ceiling(q.dest_zone, q.film_type))
+            if out.get("slots") is not None:
+                q.slots = max(1, min(int(out["slots"]), ceiling, q.slots if self._is_self_quest(q) else ceiling))
+            if out.get("tier_index") is not None:
+                q.tier_index = max(0, min(int(out["tier_index"]), len(q.reward_tiers) - 1))
+        except (TypeError, ValueError):
+            pass
+        q.drafted_by = str(out.get("drafted_by", "llm"))
+        ev = [{"type": "quest_drafted", "t": self.clock.now(), "quest": quest_public(q), "revised": True, "simulated": True}]
+        return {"ok": True, "reason": None, "events": ev}
+
+    def _apply_revisions(self, ev: list[dict]) -> None:
+        ready = getattr(self.drafter, "ready", None)
+        if not ready:
+            return
+        for quest_id, out in ready():
+            ev.extend(self.revise_draft(quest_id, out).get("events", []))
+
+    # ------------------------------------------------------------ approval
+    def approve(self, quest_id: str, edits: dict | None = None, by: str = "organizer") -> dict:
+        now, w, th = self.clock.now(), self.world, self.th
+        q = w.quests.get(quest_id)
+        if q is None:
+            return self._refuse("unknown_quest")
+        if q.status != "draft":
+            return self._refuse("not_draft")
+        ev: list[dict] = []
+        if not self._is_self_quest(q) and w.fill(q.dest_zone) >= th["dest_limit"]:
+            self._reject_draft(q, "dest_filling", ev)
+            return {"ok": False, "reason": "dest_filling", "events": ev}
+        if self._is_crowd_quest(q) and w.fill(q.source_zone) <= th["cleared"]:
+            self._reject_draft(q, "source_cleared", ev)
+            return {"ok": False, "reason": "source_cleared", "events": ev}
+        ceiling = self._ceiling(q.dest_zone, q.film_type)
+        if q.sponsor_id:
+            fee = q.fee_per_clip if q.proof == "clip" else q.fee_per_visitor
+            ceiling = min(ceiling, self._sponsor_slots(w.sponsors[q.sponsor_id], fee, max(t.cost for t in q.reward_tiers)))
+        if ceiling < 1:
+            self._reject_draft(q, "dest_filling", ev)
+            return {"ok": False, "reason": "no_capacity", "events": ev}
+        edits = edits or {}
+        old = {"slots": q.slots, "tier_index": q.tier_index}
+        slots = max(1, min(int(edits.get("slots", q.slots)), ceiling))
+        tier_index = q.tier_index
+        if "tier_index" in edits:
+            tier_index = max(0, min(int(edits["tier_index"]), len(q.reward_tiers) - 1))
+        max_cost = max(t.cost for t in q.reward_tiers)
+        cap = slots * max_cost
+        remaining = None
+        if not q.sponsor_id:
+            remaining = self._nightly_remaining(exclude=q)
+            cap = min(cap, remaining)
+        if max_cost > 0 and cap < q.reward_tiers[tier_index].cost:
+            return self._refuse("budget")
+        if by == "autopilot" and remaining is not None and remaining < slots * q.reward_tiers[0].cost:
+            return self._refuse("budget")
+        q.slots, q.tier_index, q.budget_cap = slots, tier_index, cap
+        edited = slots != old["slots"] or tier_index != old["tier_index"]
+        new_title = _clean_text(edits.get("title"), TITLE_MAX)
+        new_body = _clean_text(edits.get("body"), BODY_MAX)
+        if (new_title and new_title != q.title) or (new_body and new_body != q.body):
+            # the organizer's wording replaces every taste variant; keep the audience as it was
+            if q.audience == "narrow" and q.variants and not q.taste_filter:
+                q.taste_filter = list(q.variants)
+            q.variants = {}
+            edited = True
+        if new_title:
+            q.title = new_title
+        if new_body:
+            q.body = new_body
+        if "time_limit_s" in edits:
+            q.time_limit_s = max(30.0, float(edits["time_limit_s"]))
+        if "offer_window_s" in edits:
+            q.offer_window_s = max(30.0, float(edits["offer_window_s"]))
+        q.status, q.approved_at, q.approved_by = "active", now, by
+        q.slot_ceiling = ceiling
+        q.source_fill_at_approval = round(w.fill(q.source_zone), 4)
+        q.dest_fill_at_approval = round(w.fill(q.dest_zone), 4)
+        q.dest_occupancy_at_approval = w.occupancy(q.dest_zone)
+        q.next_escalation_at = now + th["escalate_every_s"]
+        if self._is_crowd_quest(q):
+            self._first_approval.setdefault(q.source_zone, q.source_fill_at_approval)
+        ev.append({"type": "quest_approved", "t": now, "quest_id": q.id, "by": by, "slots": q.slots,
+                   "slot_ceiling": ceiling, "budget_cap": cap, "edited": edited,
+                   "quest": quest_public(q), "simulated": True})
+        return {"ok": True, "reason": None, "events": ev}
+
+    def reject(self, quest_id: str) -> dict:
+        q = self.world.quests.get(quest_id)
+        if q is None:
+            return self._refuse("unknown_quest")
+        if q.status != "draft":
+            return self._refuse("not_draft")
+        ev: list[dict] = []
+        self._reject_draft(q, None, ev, block=REJECT_BLOCK_S)
+        return {"ok": True, "reason": None, "events": ev}
+
+    # -------------------------------------------------------------- offers
+    def _offers(self, now: float, ev: list[dict]) -> None:
+        w, th = self.world, self.th
+        for q in w.quests.values():
+            if q.status != "active":
+                continue
+            room = q.slots * OFFER_FACTOR[q.audience] - len(q.offered_to)
+            if room <= 0 or len(q.accepted) >= q.slots:
+                continue
+            allowed = set(q.taste_filter) if q.taste_filter else (set(q.variants) if q.audience == "narrow" and q.variants else None)
+            pool = []
+            for fid in w._by_zone[q.source_zone]:
+                if fid in q.offered_to:
+                    continue
+                f = w.fans[fid]
+                if f.active_quest_id is not None or f.cooldown_until > now:
+                    continue
+                if allowed is not None and not allowed.intersection(f.tastes):
+                    continue
+                pool.append(fid)
+            if not pool:
+                continue
+            for fid in self.rng.sample(pool, min(int(th["offer_batch"]), room, len(pool))):
+                q.offered_to.add(fid)
+                q.offer_order.append(fid)
+                ev.append({"type": "quest_offered", "t": now, "quest_id": q.id, "fan_id": fid,
+                           "simulated": w.fans[fid].kind == "sim"})
+
+    def offers_for(self, fan_id: str) -> list[dict]:
+        """Open offers (and the quest the fan is currently on) for one fan, with taste-matched copy."""
+        now, w = self.clock.now(), self.world
+        fan = w.fans.get(fan_id)
+        if fan is None:
+            return []
+        out = []
+        for q in w.quests.values():
+            held = fan_id in q.accepted and fan_id not in q.completed
+            offered = (q.status == "active" and fan_id in q.offered_to and fan_id not in q.accepted
+                       and len(q.accepted) < q.slots and now < q.approved_at + q.offer_window_s)
+            if not (held or offered):
+                continue
+            taste = next((t for t in fan.tastes if t in q.variants), None)
+            v = q.variants.get(taste, {"title": q.title, "body": q.body})
+            tier = q.reward_tiers[q.tier_at_accept[fan_id]] if held else q.reward
+            sponsor = w.sponsors.get(q.sponsor_id) if q.sponsor_id else None
+            out.append({
+                "quest_id": q.id, "state": "accepted" if held else "offered", "kind": q.kind,
+                "film_type": q.film_type, "proof": q.proof, "title": v["title"], "body": v["body"], "taste": taste,
+                "source_zone": q.source_zone, "dest_zone": q.dest_zone, "dest_name": w.zones[q.dest_zone].name,
+                "walk_min": w.walk_minutes(q.source_zone, q.dest_zone),
+                "reward": {"kind": tier.kind, "label": tier.label}, "reward_label": tier.label,
+                "slots_left": max(0, q.slots - len(q.accepted)),
+                "seconds_left": max(0.0, (q.accepted[fan_id] + q.time_limit_s - now) if held
+                                    else (q.approved_at + q.offer_window_s - now)),
+                "time_limit_s": q.time_limit_s, "sponsor": sponsor["name"] if sponsor else None,
+                "terminals": list(w.zones[q.dest_zone].terminals) if q.proof == "tap" else [],
+                "simulated": True,
+            })
+        return out
+
+    # ------------------------------------------------------------- accept
+    @staticmethod
+    def _refuse(reason: str) -> dict:
+        return {"ok": False, "reason": reason, "events": []}
+
+    def accept(self, fan_id: str, quest_id: str) -> dict:
+        now, w, th = self.clock.now(), self.world, self.th
+        fan, q = w.fans.get(fan_id), w.quests.get(quest_id)
+        if fan is None:
+            return self._refuse("unknown_fan")
+        if q is None:
+            return self._refuse("unknown_quest")
+        if q.status != "active":
+            return self._refuse("not_active")
+        if fan_id not in q.offered_to:
+            return self._refuse("not_offered")
+        if now >= q.approved_at + q.offer_window_s:
+            return self._refuse("window_closed")
+        if fan_id in q.accepted or fan_id in q.released:
+            return self._refuse("already")
+        if fan.active_quest_id is not None:
+            return self._refuse("busy")
+        if fan.cooldown_until > now:
+            return self._refuse("cooldown")
+        if len(q.accepted) >= q.slots:
+            return self._refuse("full")
+        # keep the last few slots for real phones, so a person who joins late still finds room
+        reserve = min(int(th.get("phone_reserve_slots", 0)), q.slots // 2)
+        if fan.kind == "sim" and reserve and len(q.accepted) >= q.slots - reserve:
+            return self._refuse("held_for_phones")
+        if not self._is_self_quest(q) and w.fill(q.dest_zone) >= th["dest_limit"]:
+            return self._refuse("dest_filling")
+        cost = q.reward.cost
+        if cost > 0 and self._headroom(q) < cost:
+            return self._refuse("budget")
+        q.accepted[fan_id] = now
+        q.tier_at_accept[fan_id] = q.tier_index
+        fan.active_quest_id = q.id
+        fan.reward_pref.setdefault(q.reward.kind, [1.0, 1.0])[0] += 1
+        ev = [{"type": "quest_accepted", "t": now, "quest_id": q.id, "fan_id": fan_id, "slots_taken": len(q.accepted),
+               "slots": q.slots, "simulated": fan.kind == "sim"}]
+        if len(q.accepted) >= q.slots:
+            self._close(q, "filled", ev)
+        return {"ok": True, "reason": None, "deadline": now + q.time_limit_s, "reward": q.reward.label, "events": ev}
+
+    # ----------------------------------------------------------- complete
+    def _proof_ok(self, q: Quest, proof, now: float) -> bool:
+        if not isinstance(proof, dict) or proof.get("type") != q.proof:
+            return False
+        if q.proof == "tap":
+            return proof.get("terminal_id") in self.world.zones[q.dest_zone].terminals
+        at = proof.get("at")
+        return (proof.get("zone_id") == q.dest_zone and isinstance(proof.get("clip_id"), str) and bool(proof["clip_id"])
+                and isinstance(at, (int, float)) and not isinstance(at, bool) and at <= now + 1e-6)
+
+    def complete(self, fan_id: str, quest_id: str, proof: dict) -> dict:
+        now, w, th = self.clock.now(), self.world, self.th
+        fan, q = w.fans.get(fan_id), w.quests.get(quest_id)
+        if fan is None:
+            return self._refuse("unknown_fan")
+        if q is None:
+            return self._refuse("unknown_quest")
+        if fan_id not in q.accepted or fan_id in q.completed:
+            return self._refuse("no_slot")
+        ev: list[dict] = []
+        if now >= q.accepted[fan_id] + q.time_limit_s:
+            self._release(q, fan_id, "timeout", ev)
+            return {"ok": False, "reason": "timeout", "events": ev}
+        if not self._proof_ok(q, proof, now):
+            return self._refuse("bad_proof")
+        if not self._is_self_quest(q) and w.fill(q.dest_zone) >= th["dest_limit"]:
+            self._release(q, fan_id, "dest_filling", ev, cooldown=False)
+            return {"ok": False, "reason": "dest_full", "events": ev}
+        tier = q.reward_tiers[q.tier_at_accept[fan_id]]
+        if q.spent + tier.cost > q.budget_cap + 1e-9:
+            return self._refuse("budget")
+        q.completed[fan_id] = now
+        q.spent += tier.cost
+        if q.sponsor_id:
+            led = self._ledger.setdefault(q.sponsor_id, {"visitors": 0, "clips": 0, "fee_total": 0.0, "reward_cost": 0.0})
+            fee = q.fee_per_clip if q.proof == "clip" else q.fee_per_visitor
+            q.fee_earned += fee
+            led["fee_total"] += fee
+            led["reward_cost"] += tier.cost
+            led["clips" if q.proof == "clip" else "visitors"] += 1
+        fan.active_quest_id = None
+        fan.cooldown_until = now + th["cooldown_s"]
+        if fan.zone_id != q.dest_zone:
+            w.move(fan_id, q.dest_zone)
+            self.people_moved += 1
+            self._moved[q.source_zone] = self._moved.get(q.source_zone, 0) + 1
+        self._completions[fan_id] = self._completions.get(fan_id, 0) + 1
+        fan.level = 1 + self._completions[fan_id] // 2
+        sim = fan.kind == "sim"
+        ev.append({"type": "quest_completed", "t": now, "quest_id": q.id, "fan_id": fan_id, "reward": tier.label,
+                   "cost": tier.cost, "simulated": sim})
+        if q.proof == "tap" and self.taps is not None:
+            ev.append(self.taps.record(proof["terminal_id"], 0.0, fan_id))
+        if q.proof == "clip":
+            clip = {"clip_id": proof["clip_id"], "fan_id": fan_id, "quest_id": q.id, "film_type": q.film_type,
+                    "zone_id": q.dest_zone, "set_id": q.set_id, "at": proof["at"], "received_t": now}
+            self._clips.append(clip)
+            ev.append({"type": "clip_received", "t": now, **clip, "simulated": sim})
+        return {"ok": True, "reason": None, "reward": tier.label, "events": ev}
+
+    # --------------------------------------------------------------- stats
+    @staticmethod
+    def preferred_reward_kind(fan) -> str:
+        best, best_score = "perk", -1.0
+        for kind, (a, i) in fan.reward_pref.items():
+            score = a / (a + i)
+            if score > best_score + 1e-12:
+                best, best_score = kind, score
+        return best
+
+    def stats(self) -> dict:
+        w = self.world
+        by_status = {"draft": 0, "active": 0, "closed": 0, "rejected": 0}
+        reward_cost = 0.0
+        for q in w.quests.values():
+            by_status[q.status] += 1
+            reward_cost += q.spent
+        sponsors = {}
+        for sid, s in w.sponsors.items():
+            led = self._ledger.get(sid, {"visitors": 0, "clips": 0, "fee_total": 0.0, "reward_cost": 0.0})
+            sponsors[sid] = {"name": s["name"], "visitors": led["visitors"], "clips": led["clips"],
+                             "fee_total": round(led["fee_total"], 2), "reward_cost": round(led["reward_cost"], 2),
+                             "budget": s["budget"], "simulated": True}
+        by_source = {}
+        for src, before in self._first_approval.items():
+            by_source[src] = {"name": w.zones[src].name, "before": before, "after": round(w.fill(src), 4),
+                              "moved": self._moved.get(src, 0), "simulated": True}
+        return {
+            "t": self.clock.now(), "simulated": True,
+            "people_moved": self.people_moved,
+            "quests": {**by_status, "total": len(w.quests)},
+            "by_source": by_source,
+            "reward_cost": round(reward_cost, 2),
+            "sponsors": sponsors,
+            "sponsor_fee_total": round(sum(s["fee_total"] for s in sponsors.values()), 2),
+            "extra_revenue": round(self.taps.extra_revenue, 2) if self.taps is not None else 0.0,
+            "extra_revenue_simulated": True,
+            "clips_received": len(self._clips),
+            "autopilot": self.autopilot, "nightly_budget": self.nightly_budget,
+            "nightly_remaining": round(self._nightly_remaining(), 2),
+        }
+
+    @property
+    def clips(self) -> list[dict]:
+        return list(self._clips)

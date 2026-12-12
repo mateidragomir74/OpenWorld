@@ -1,0 +1,559 @@
+{
+ "summary": {
+  "model": "haiku",
+  "count": 20,
+  "usable_replies": 20,
+  "strictly_valid": 20,
+  "median_s": 12.5,
+  "min_s": 8.2,
+  "max_s": 20.69,
+  "under_3s": 0
+ },
+ "rows": [
+  {
+   "n": 1,
+   "quest_type": "go",
+   "destination": "Bar Nord",
+   "seconds": 10.91,
+   "strictly_valid": true,
+   "problems": [],
+   "error": null,
+   "reply": {
+    "title": "Free drink at Bar Nord, 3 min away",
+    "body": "Bar Nord is only 12% full. Walk 3 min, tap your wristband at its terminal, and claim a free drink from Lumo.",
+    "variants": {
+     "trap": {
+      "title": "Quiet corner, free drink at Bar Nord",
+      "body": "Skip the front-stage crush. Bar Nord is 3 min away and barely busy. Tap your wristband at its terminal for a free Lumo drink."
+     },
+     "rock": {
+      "title": "Step out of the front-row push",
+      "body": "Bar Nord is 3 min away and only 12% full. Tap your wristband at its terminal to claim a free Lumo drink."
+     },
+     "manele": {
+      "title": "Time out at Bar Nord, on us",
+      "body": "Leave the crush for a while. Bar Nord is 3 min away and quiet. Tap your wristband at its terminal for a free Lumo drink."
+     }
+    },
+    "slots": 40,
+    "tier_index": 0,
+    "drafted_by": "llm"
+   }
+  },
+  {
+   "n": 2,
+   "quest_type": "dispersal_angle",
+   "destination": "Side Deck",
+   "seconds": 15.54,
+   "strictly_valid": true,
+   "problems": [],
+   "error": null,
+   "reply": {
+    "title": "Find a quieter view of the stage",
+    "body": "Walk 2 min to Side Deck, film the stage from an angle most fans miss, upload it. Reward: your clip on the main screen.",
+    "variants": {
+     "trap": {
+      "title": "Trap crowd: the view the mob misses",
+      "body": "Trap crowd, Side Deck is 2 min away and 15% full. Film the stage from up there, upload it. Reward: your clip on the main screen."
+     },
+     "rock": {
+      "title": "Rock fans: shoot the stage from above",
+      "body": "Rock crowd, front's packed. 2 min to Side Deck (15% full): film the stage from up there, upload. Reward: your clip on the main screen."
+     },
+     "manele": {
+      "title": "Manele fans: your clip, from Side Deck",
+      "body": "Manele crowd, front's packed. Side Deck: 2 min walk, 15% full. Film the stage from up there, upload. Reward: your clip on the main screen."
+     }
+    },
+    "slots": 60,
+    "tier_index": 0,
+    "drafted_by": "llm"
+   }
+  },
+  {
+   "n": 3,
+   "quest_type": "film_the_festival",
+   "destination": "Fizzo Wall",
+   "seconds": 13.0,
+   "strictly_valid": true,
+   "problems": [],
+   "error": null,
+   "reply": {
+    "title": "Film the festival at Fizzo Wall",
+    "body": "Walk 5 min to Fizzo Wall, film a short clip of the festival there (not the stage), and upload it to claim a free can of Fizzo.",
+    "variants": {
+     "trap": {
+      "title": "Skip the bass, film the vibe",
+      "body": "Five minutes from the front to Fizzo Wall. Film a short clip of the festival there, not the stage, upload it, and claim a free can."
+     },
+     "rock": {
+      "title": "Trade the front row for a wall",
+      "body": "Leave the front for Fizzo Wall, five minutes away. Shoot a short clip of the festival there, not the stage, upload it, and claim a free can."
+     },
+     "manele": {
+      "title": "Step back, film it, get a can",
+      "body": "Walk away from the front, five minutes to Fizzo Wall. Film a short clip of the festival there (not the stage), upload it, and claim a free can."
+     }
+    },
+    "slots": 115,
+    "tier_index": 0,
+    "drafted_by": "llm"
+   }
+  },
+  {
+   "n": 4,
+   "quest_type": "drop_your_clip",
+   "destination": "Main Stage · Front",
+   "seconds": 8.38,
+   "strictly_valid": true,
+   "problems": [],
+   "error": null,
+   "reply": {
+    "title": "Upload your best set clip, stay put",
+    "body": "Stay right here at Main Stage · Front, no walk needed. Upload your best clip from the set to get it on the main screen.",
+    "variants": {},
+    "slots": 500,
+    "tier_index": 0,
+    "drafted_by": "llm"
+   }
+  },
+  {
+   "n": 5,
+   "quest_type": "first_set_crew",
+   "destination": "Dune Stage",
+   "seconds": 14.31,
+   "strictly_valid": true,
+   "problems": [],
+   "error": null,
+   "reply": {
+    "title": "Front rail at Dune Stage, 5 min away",
+    "body": "Before the set, head to Dune Stage (5 min walk). Film the opening song from the front, upload it, and claim a front-rail spot.",
+    "variants": {
+     "house": {
+      "title": "Dance up front at Dune Stage",
+      "body": "Groove over to Dune Stage (5 min walk) before the set. Film Miru's opening track from the front, upload it, claim a front-rail spot."
+     },
+     "pop": {
+      "title": "Front row, fewer crowds, Dune Stage",
+      "body": "Hit Dune Stage, 5 min walk, before the set. Film Miru's opening song from the front, upload it, and claim a front-rail spot."
+     }
+    },
+    "slots": 30,
+    "tier_index": 0,
+    "drafted_by": "llm"
+   }
+  },
+  {
+   "n": 6,
+   "quest_type": "go",
+   "destination": "Bar Nord",
+   "seconds": 12.64,
+   "strictly_valid": true,
+   "problems": [],
+   "error": null,
+   "reply": {
+    "title": "Quiet drink at Bar Nord, 3 min away",
+    "body": "Bar Nord is 3 min away and only 12% full. Walk there, tap your wristband at the terminal, and claim a free drink from Lumo.",
+    "variants": {
+     "manele": {
+      "title": "Bar Nord has a seat with your name",
+      "body": "Only 12% full, 3 min walk. Tap your wristband at the terminal there and your free Lumo drink is yours. Dance later, sip now."
+     },
+     "house": {
+      "title": "Breathe between the beats: Bar Nord",
+      "body": "Bar Nord, 3 min away, 12% full. Tap your wristband at the terminal there for a free Lumo drink, then slip back to the groove."
+     },
+     "pop": {
+      "title": "Your free drink is 3 minutes away",
+      "body": "Bar Nord is 3 min away and only 12% full. Tap your wristband at the terminal and grab your free Lumo drink. Easy win."
+     }
+    },
+    "slots": 40,
+    "tier_index": 0,
+    "drafted_by": "llm"
+   }
+  },
+  {
+   "n": 7,
+   "quest_type": "dispersal_angle",
+   "destination": "Side Deck",
+   "seconds": 11.96,
+   "strictly_valid": true,
+   "problems": [],
+   "error": null,
+   "reply": {
+    "title": "Film the stage from the Side Deck",
+    "body": "Walk 2 min to the Side Deck and film the stage from that unusual angle. Upload a short clip to get it on the main screen.",
+    "variants": {
+     "manele": {
+      "title": "Hit the Side Deck and film the stage",
+      "body": "Walk 2 min to the Side Deck, film the stage from its unusual angle, and upload a short clip for your moment on the main screen."
+     },
+     "house": {
+      "title": "Find the groove on the Side Deck",
+      "body": "Two-minute walk to the Side Deck. Film the stage from its unusual angle, upload a short clip, and get it on the main screen."
+     },
+     "pop": {
+      "title": "Catch the stage from a fresh angle",
+      "body": "Walk 2 min to the Side Deck and film the stage from that unusual angle. Upload a short clip to get it on the main screen."
+     }
+    },
+    "slots": 40,
+    "tier_index": 0,
+    "drafted_by": "llm"
+   }
+  },
+  {
+   "n": 8,
+   "quest_type": "film_the_festival",
+   "destination": "Fizzo Wall",
+   "seconds": 20.69,
+   "strictly_valid": true,
+   "problems": [],
+   "error": null,
+   "reply": {
+    "title": "Free can at Fizzo Wall",
+    "body": "Fizzo Wall is a 5 min walk, only 8% full. Film a short clip of the festival there (not the stage), upload it, claim a free can.",
+    "variants": {
+     "manele": {
+      "title": "Hai, frate: Fizzo Wall is calling",
+      "body": "Hai, frate: Fizzo Wall is 5 min away, only 8% full. Film a short festival clip there (not the stage), upload it, claim a free can."
+     },
+     "house": {
+      "title": "Drop the crowd at Fizzo Wall",
+      "body": "Head over to Fizzo Wall, 5 min walk, only 8% full. Film a short clip of the festival there (not the stage), upload it, claim a free can."
+     },
+     "pop": {
+      "title": "Your hit moment at Fizzo Wall",
+      "body": "Walk 5 min to Fizzo Wall, only 8% full. Film a short festival clip there (not the stage), upload it, claim a free can."
+     }
+    },
+    "slots": 40,
+    "tier_index": 0,
+    "drafted_by": "llm"
+   }
+  },
+  {
+   "n": 9,
+   "quest_type": "drop_your_clip",
+   "destination": "Main Stage · Front",
+   "seconds": 8.2,
+   "strictly_valid": true,
+   "problems": [],
+   "error": null,
+   "reply": {
+    "title": "Your set clip could hit the main screen",
+    "body": "Stay right here at Main Stage · Front (0 min walk). Upload your best clip from the set to claim it on the main screen.",
+    "variants": {},
+    "slots": 500,
+    "tier_index": 0,
+    "drafted_by": "llm"
+   }
+  },
+  {
+   "n": 10,
+   "quest_type": "first_set_crew",
+   "destination": "Dune Stage",
+   "seconds": 15.81,
+   "strictly_valid": true,
+   "problems": [],
+   "error": null,
+   "reply": {
+    "title": "Film from the front at Dune Stage",
+    "body": "Dune Stage: 5 min walk. Arrive before the set, film the opening song from the front, upload it to claim a front-rail spot.",
+    "variants": {
+     "house": {
+      "title": "Quiet room, front-row groove",
+      "body": "Dune Stage is 5 min away and much quieter. Arrive before the set, film the opening song from the front, upload it for a front-rail spot."
+     },
+     "pop": {
+      "title": "Front-row pop moment, 5 min away",
+      "body": "Dune Stage: 5 min away, far less crowded. Arrive before the set, film the opening song from the front, upload it for a front-rail spot."
+     }
+    },
+    "slots": 30,
+    "tier_index": 0,
+    "drafted_by": "llm"
+   }
+  },
+  {
+   "n": 11,
+   "quest_type": "go",
+   "destination": "Bar Nord",
+   "seconds": 10.97,
+   "strictly_valid": true,
+   "problems": [],
+   "error": null,
+   "reply": {
+    "title": "Free drink at Bar Nord, 3 min away",
+    "body": "Head to Bar Nord, a 3-minute walk away. It's only 12% full. Tap your wristband at its terminal to claim a free Lumo drink.",
+    "variants": {
+     "house": {
+      "title": "Groove over at Bar Nord",
+      "body": "Drop the front-row heat for a 3-minute walk to Bar Nord, only 12% full. Tap your wristband at its terminal for a free Lumo drink."
+     },
+     "rock": {
+      "title": "Cool off at Bar Nord, 3 min away",
+      "body": "Step out of the front-row crush: Bar Nord is 3 minutes away and only 12% full. Tap your wristband at its terminal for a free Lumo drink."
+     },
+     "trap": {
+      "title": "Bar Nord's open. Grab your drink",
+      "body": "Skip the crush, roll to Bar Nord: 3 minutes away, only 12% full. Tap your wristband at its terminal for a free Lumo drink."
+     }
+    },
+    "slots": 90,
+    "tier_index": 0,
+    "drafted_by": "llm"
+   }
+  },
+  {
+   "n": 12,
+   "quest_type": "dispersal_angle",
+   "destination": "Side Deck",
+   "seconds": 10.47,
+   "strictly_valid": true,
+   "problems": [],
+   "error": null,
+   "reply": {
+    "title": "Film the stage from Side Deck",
+    "body": "Walk 2 min to Side Deck, film a short clip of the stage from that unusual angle, and upload it to get your clip on the main screen.",
+    "variants": {
+     "house": {
+      "title": "Catch the beat from Side Deck",
+      "body": "House heads: walk 2 min to Side Deck, film the stage from that unusual angle and upload it. Your clip goes on the main screen."
+     },
+     "rock": {
+      "title": "Shoot the stage from Side Deck",
+      "body": "Rock fans, walk 2 min to Side Deck, film the stage from that unusual angle and upload it. Get your clip on the main screen."
+     },
+     "trap": {
+      "title": "Hit Side Deck for the raw angle",
+      "body": "Trap fans, walk 2 min to Side Deck, film the stage from that unusual angle and upload it. Your clip lands on the main screen."
+     }
+    },
+    "slots": 40,
+    "tier_index": 0,
+    "drafted_by": "llm"
+   }
+  },
+  {
+   "n": 13,
+   "quest_type": "film_the_festival",
+   "destination": "Fizzo Wall",
+   "seconds": 10.87,
+   "strictly_valid": true,
+   "problems": [],
+   "error": null,
+   "reply": {
+    "title": "Film a quieter view at Fizzo Wall",
+    "body": "Walk 5 min to Fizzo Wall. Film a short clip of the festival there (not the stage), upload it, claim a free can of Fizzo.",
+    "variants": {
+     "house": {
+      "title": "Find the groove at Fizzo Wall",
+      "body": "Big room energy is loud out front. Walk 5 min to Fizzo Wall, film a short festival clip there (not the stage), upload it for a free Fizzo."
+     },
+     "rock": {
+      "title": "Escape the crush at Fizzo Wall",
+      "body": "Out front is packed. Walk 5 min to Fizzo Wall, film a short festival clip there (not the stage), upload it for a free Fizzo."
+     },
+     "trap": {
+      "title": "Dodge the crowd, grab a Fizzo",
+      "body": "Front is jammed. Walk 5 min to Fizzo Wall, film a short festival clip there (not the stage), upload it for a free Fizzo."
+     }
+    },
+    "slots": 115,
+    "tier_index": 0,
+    "drafted_by": "llm"
+   }
+  },
+  {
+   "n": 14,
+   "quest_type": "drop_your_clip",
+   "destination": "Main Stage · Front",
+   "seconds": 10.87,
+   "strictly_valid": true,
+   "problems": [],
+   "error": null,
+   "reply": {
+    "title": "Share your best set clip from here",
+    "body": "Stay right here at Main Stage · Front, no walk needed. Upload your best clip from the last set to get it on the main screen.",
+    "variants": {},
+    "slots": 500,
+    "tier_index": 0,
+    "drafted_by": "llm"
+   }
+  },
+  {
+   "n": 15,
+   "quest_type": "first_set_crew",
+   "destination": "Dune Stage",
+   "seconds": 15.5,
+   "strictly_valid": true,
+   "problems": [],
+   "error": null,
+   "reply": {
+    "title": "Film the opener at Dune Stage",
+    "body": "Dune Stage: 5 min walk, 12% full. Arrive before the set starts, film the opening song from the front, upload it to claim a front-rail spot.",
+    "variants": {
+     "house": {
+      "title": "Your opener is at Dune Stage",
+      "body": "Dune Stage is 5 min away, 12% full. Get there before the set starts, film the opening song from the front, upload it for a front-rail spot."
+     },
+     "pop": {
+      "title": "Front-row moment at Dune Stage",
+      "body": "Dune Stage is 5 min away, 12% full. Get there before the set starts, film the opening song up close, upload it for a front-rail spot."
+     }
+    },
+    "slots": 30,
+    "tier_index": 0,
+    "drafted_by": "llm"
+   }
+  },
+  {
+   "n": 16,
+   "quest_type": "go",
+   "destination": "Bar Nord",
+   "seconds": 12.37,
+   "strictly_valid": true,
+   "problems": [],
+   "error": null,
+   "reply": {
+    "title": "Free drink at quiet Bar Nord",
+    "body": "Bar Nord is quiet, 3 min walk from Main Stage. Tap your wristband at its terminal to claim a free drink from Lumo.",
+    "variants": {
+     "house": {
+      "title": "Calmer groove at Bar Nord",
+      "body": "Step out of the press for a calmer groove. Bar Nord is 3 min away: tap your wristband at its terminal for a free drink."
+     },
+     "manele": {
+      "title": "Room for your crew at Bar Nord",
+      "body": "Bring your crew, there is space at Bar Nord, 3 min from the stage. Tap your wristband at its terminal for a free drink."
+     },
+     "trap": {
+      "title": "Escape the pit, grab a free drink",
+      "body": "Front row too hot? Bar Nord is 3 min away and nearly empty. Tap your wristband at its terminal for a free drink."
+     }
+    },
+    "slots": 40,
+    "tier_index": 0,
+    "drafted_by": "llm"
+   }
+  },
+  {
+   "n": 17,
+   "quest_type": "dispersal_angle",
+   "destination": "Side Deck",
+   "seconds": 12.92,
+   "strictly_valid": true,
+   "problems": [],
+   "error": null,
+   "reply": {
+    "title": "Film the stage from Side Deck",
+    "body": "Walk 2 min to Side Deck (15% full). Film the stage from that angle, upload it, and claim your clip on the main screen.",
+    "variants": {
+     "house": {
+      "title": "Catch the drop from Side Deck",
+      "body": "Groove over to Side Deck, 2 min away, and film the stage from that angle. Upload your clip to claim it on the main screen."
+     },
+     "manele": {
+      "title": "Show the stage from Side Deck",
+      "body": "Take the 2-minute walk to Side Deck, film the stage from that angle, and upload it. Your clip goes on the main screen."
+     },
+     "trap": {
+      "title": "Off-angle shot: Side Deck",
+      "body": "Slip out of the crush: Side Deck is 2 min away. Film the stage from that angle, upload it, and claim your clip on the main screen."
+     }
+    },
+    "slots": 210,
+    "tier_index": 0,
+    "drafted_by": "llm"
+   }
+  },
+  {
+   "n": 18,
+   "quest_type": "film_the_festival",
+   "destination": "Fizzo Wall",
+   "seconds": 14.82,
+   "strictly_valid": true,
+   "problems": [],
+   "error": null,
+   "reply": {
+    "title": "Quiet corner: Fizzo Wall, 5 min away",
+    "body": "Walk 5 min to Fizzo Wall. Film a short clip of the festival there (not the stage), upload it, claim a free can of Fizzo.",
+    "variants": {
+     "house": {
+      "title": "Four-on-the-floor break: Fizzo Wall",
+      "body": "Trade the Main Stage crush for Fizzo Wall, 5 min away. Film the festival there (not the stage), upload it, claim a free can of Fizzo."
+     },
+     "manele": {
+      "title": "Come chill at Fizzo Wall, 5 min",
+      "body": "Leave the crush, walk 5 min to Fizzo Wall. Film the festival there (not the stage), upload it, and claim a free can of Fizzo."
+     },
+     "trap": {
+      "title": "Skip the crowd, hit Fizzo Wall",
+      "body": "Dodge the Main Stage Front crowd: 5 min to Fizzo Wall. Film the festival there (not the stage), upload it, claim a free can of Fizzo."
+     }
+    },
+    "slots": 115,
+    "tier_index": 0,
+    "drafted_by": "llm"
+   }
+  },
+  {
+   "n": 19,
+   "quest_type": "first_set_crew",
+   "destination": "Dune Stage",
+   "seconds": 14.86,
+   "strictly_valid": true,
+   "problems": [],
+   "error": null,
+   "reply": {
+    "title": "Quieter front row at Dune Stage",
+    "body": "Walk 5 min to Dune Stage, 12% full. Film Miru's opening song from the front and upload it before the set starts for a front-rail spot.",
+    "variants": {
+     "house": {
+      "title": "House heads: a calmer front row",
+      "body": "Groove closer, not the crush? Walk 5 min to Dune Stage (12% full). Film Miru's opening song from the front, upload before the set starts."
+     },
+     "pop": {
+      "title": "Pop fans: the front rail is open",
+      "body": "Pop fan? Walk 5 min to Dune Stage (12% full). Film Miru's opening song from the front, upload before the set starts for a front-rail spot."
+     }
+    },
+    "slots": 30,
+    "tier_index": 0,
+    "drafted_by": "llm"
+   }
+  },
+  {
+   "n": 20,
+   "quest_type": "go",
+   "destination": "Bar Nord",
+   "seconds": 12.0,
+   "strictly_valid": true,
+   "problems": [],
+   "error": null,
+   "reply": {
+    "title": "Free drink at Bar Nord, 3 min away",
+    "body": "Skip the crush: Bar Nord is 3 minutes from the Front and nearly empty. Tap your wristband at its terminal for a free Lumo drink.",
+    "variants": {
+     "house": {
+      "title": "Groove on at Bar Nord, 3 min away",
+      "body": "Keep the groove going: Bar Nord is 3 minutes away and 12% full. Tap your wristband at its terminal for a free Lumo drink."
+     },
+     "pop": {
+      "title": "Bar Nord, 3 min away: your free drink",
+      "body": "Feel the hook without the crowd: Bar Nord is 3 minutes away and 12% full. Tap your wristband at its terminal for a free Lumo drink."
+     },
+     "rock": {
+      "title": "Step out of the pit, 3 min away",
+      "body": "Get out of the front push: Bar Nord is 3 minutes away and 12% full. Tap your wristband at its terminal for a free Lumo drink."
+     }
+    },
+    "slots": 90,
+    "tier_index": 0,
+    "drafted_by": "llm"
+   }
+  }
+ ]
+}

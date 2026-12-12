@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quest Control</title>
+<link rel="stylesheet" href="/assets/organizer.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="clock" id="clock">--:--</div>
+    <div class="brand-text">
+      <div class="fest" id="festival">Festival</div>
+      <div class="sub"><span id="speed">night clock</span><span id="modeflag" class="modeflag" hidden>demo data</span></div>
+    </div>
+  </div>
+  <div class="autopilot" id="autopilot">
+    <button class="switch" id="ap-switch" role="switch" aria-checked="false" aria-label="Autopilot"><span class="knob"></span></button>
+    <div class="ap-text">
+      <div class="ap-title">Autopilot <b id="ap-state">off</b></div>
+      <div class="ap-sub" id="ap-sub"></div>
+    </div>
+  </div>
+  <div class="counters" id="counters"></div>
+</header>
+
+<main class="grid">
+  <aside class="col left">
+    <section class="panel camera">
+      <div class="phead"><h2>Camera</h2><span id="cam-chip"></span></div>
+      <div class="camview" id="camview"></div>
+      <ul class="areas" id="areas"></ul>
+    </section>
+    <section class="panel taps">
+      <div class="phead"><h2>Wristband taps</h2><span class="chip sim" title="Simulated number, not measured">SIM</span></div>
+      <ul id="tapfeed"></ul>
+    </section>
+    <section class="panel join">
+      <img id="qr" alt="QR code to join as a fan" width="112" height="112">
+      <div class="join-text">
+        <div class="join-title">Join as a fan</div>
+        <div class="join-sub" id="joined">Scan with your phone</div>
+        <details class="demo" id="demo">
+          <summary>Demo controls</summary>
+          <div class="demo-btns">
+            <button data-sc="surge_main">Surge at main stage</button>
+            <button data-sc="bar_nord_idle">Bar Nord goes idle</button>
+            <button data-sc="set_ends">Main set ends</button>
+            <button data-sc="small_set_soon">Small-stage set soon</button>
+            <button data-sc="reset" class="danger">Reset</button>
+            <div class="demo-links" id="demo-links"><a href="/artist" target="_blank" rel="noopener">Artist morning pack</a><a href="/soundcheck" target="_blank" rel="noopener">Sound check</a></div>
+          </div>
+        </details>
+      </div>
+    </section>
+  </aside>
+
+  <section class="col centre">
+    <div class="mapwrap">
+      <svg id="map" viewBox="10 44 980 530" role="img" aria-label="Festival map with crowd levels"></svg>
+      <div class="maplegend">
+        <span class="lg"><i style="background:var(--calm)"></i>Calm</span>
+        <span class="lg"><i style="background:var(--busy)"></i>Busy</span>
+        <span class="lg"><i style="background:var(--alarm)"></i>Crowded, 85% and up</span>
+        <span class="lg dots"><i class="dot"></i>Fans walking a quest <span class="chip sim">SIM</span></span>
+      </div>
+    </div>
+    <div class="strip">
+      <section class="panel trend">
+        <div class="phead"><h2 id="trend-title">Crowd level</h2><span id="trend-chip"></span></div>
+        <svg id="trend" viewBox="0 0 600 150" preserveAspectRatio="none"></svg>
+      </section>
+      <section class="panel sets">
+        <div class="phead"><h2>On stage</h2></div>
+        <ul id="timetable"></ul>
+      </section>
+    </div>
+  </section>
+
+  <aside class="col right">
+    <div class="qhead"><h2>Quests</h2><span class="qcount" id="qcount"></span></div>
+    <div class="queue" id="queue"></div>
+  </aside>
+</main>
+
+<div class="offline" id="offline" hidden>Lost connection. Reconnecting...</div>
+<script type="module" src="/assets/organizer.js"></script>
+</body>
+</html>

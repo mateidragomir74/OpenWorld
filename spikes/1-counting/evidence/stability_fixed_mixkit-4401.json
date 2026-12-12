@@ -1,0 +1,57 @@
+{
+ "source": "data/footage/mixkit-4401.mp4",
+ "model": "yolo11n",
+ "imgsz": 960,
+ "sliced": true,
+ "clip_seconds": 19.8,
+ "resolution": "1920x1080",
+ "seconds": 18.62,
+ "updates": 69,
+ "updates_per_s": 3.71,
+ "peak_gpu_mb_torch": 258,
+ "areas": {
+  "far_crowd": {
+   "raw_min": 5.0,
+   "raw_max": 46.0,
+   "smooth_min": 7.0,
+   "smooth_max": 39.0,
+   "raw_value_changes": 60,
+   "smooth_value_changes": 29,
+   "raw_value_reversals": 3,
+   "smooth_value_reversals": 2,
+   "line": 29.12,
+   "median_smooth": 28.0,
+   "raw_crossings": 17,
+   "smooth_crossings": 8
+  },
+  "crossing_centre": {
+   "raw_min": 1.0,
+   "raw_max": 102.0,
+   "smooth_min": 4.0,
+   "smooth_max": 78.0,
+   "raw_value_changes": 61,
+   "smooth_value_changes": 21,
+   "raw_value_reversals": 5,
+   "smooth_value_reversals": 0,
+   "line": 10.5,
+   "median_smooth": 10.0,
+   "raw_crossings": 10,
+   "smooth_crossings": 8
+  },
+  "front_right": {
+   "raw_min": 0.0,
+   "raw_max": 16.0,
+   "smooth_min": 3.0,
+   "smooth_max": 13.0,
+   "raw_value_changes": 59,
+   "smooth_value_changes": 18,
+   "raw_value_reversals": 7,
+   "smooth_value_reversals": 4,
+   "line": 8.5,
+   "median_smooth": 8.0,
+   "raw_crossings": 25,
+   "smooth_crossings": 7
+  }
+ },
+ "line_rule": "median smoothed reading + 4%"
+}

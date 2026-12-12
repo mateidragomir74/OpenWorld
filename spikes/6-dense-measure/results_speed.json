@@ -1,0 +1,15 @@
+{
+ "frames": 20,
+ "detector_s": 0.2817040801048279,
+ "dense_cov_blobs_s": 0.8498344659805298,
+ "dense_with_texture_s": 0.985557472705841,
+ "sequential_s": 1.1597976446151734,
+ "threaded": {
+  "dense_updates_per_s": 1.0471335610537726,
+  "detector_updates_per_s": 2.742492659902738,
+  "display_fps": 14.959050872196753
+ },
+ "torch_peak_mb": 501.259765625,
+ "nvidia_smi_used_mb": "918",
+ "updates_per_s_sequential": 0.8622193747701609
+}

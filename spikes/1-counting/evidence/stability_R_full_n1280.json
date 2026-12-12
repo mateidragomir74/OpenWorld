@@ -1,0 +1,34 @@
+{
+ "n_updates": 580,
+ "duration_s": 31.0,
+ "fps_mean": 18.71,
+ "areas": {
+  "left": {
+   "raw_mean": 2.0,
+   "raw_maxstep_pct": 0.0,
+   "raw_maxstep_abs": 0.0,
+   "raw_flips": 0,
+   "smooth_maxstep_pct": 0.0,
+   "smooth_maxstep_abs": 0.0,
+   "smooth_flips": 0
+  },
+  "mid": {
+   "raw_mean": 3.9,
+   "raw_maxstep_pct": 25.0,
+   "raw_maxstep_abs": 1.0,
+   "raw_flips": 12,
+   "smooth_maxstep_pct": 0.0,
+   "smooth_maxstep_abs": 0.0,
+   "smooth_flips": 0
+  },
+  "right": {
+   "raw_mean": 2.0,
+   "raw_maxstep_pct": 33.3,
+   "raw_maxstep_abs": 1.0,
+   "raw_flips": 4,
+   "smooth_maxstep_pct": 33.3,
+   "smooth_maxstep_abs": 1.0,
+   "smooth_flips": 0
+  }
+ }
+}

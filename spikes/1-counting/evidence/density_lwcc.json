@@ -1,0 +1,570 @@
+{
+ "QNRF_R": {
+  "sec_per_frame": 1.16,
+  "vram_mb": 0,
+  "mae": 0.73,
+  "busiest_ok": "8/10",
+  "rows": [
+   {
+    "total": 6.3,
+    "areas": {
+     "left": 1.8,
+     "mid": 3.1,
+     "right": 1.9
+    }
+   },
+   {
+    "total": 6.3,
+    "areas": {
+     "left": 1.9,
+     "mid": 3.3,
+     "right": 1.3
+    }
+   },
+   {
+    "total": 5.6,
+    "areas": {
+     "left": 2.0,
+     "mid": 3.2,
+     "right": 0.6
+    }
+   },
+   {
+    "total": 6.0,
+    "areas": {
+     "left": 1.9,
+     "mid": 3.7,
+     "right": 0.8
+    }
+   },
+   {
+    "total": 5.8,
+    "areas": {
+     "left": 1.8,
+     "mid": 2.6,
+     "right": 1.6
+    }
+   },
+   {
+    "total": 5.0,
+    "areas": {
+     "left": 1.9,
+     "mid": 2.1,
+     "right": 1.1
+    }
+   },
+   {
+    "total": 6.5,
+    "areas": {
+     "left": 2.4,
+     "mid": 2.1,
+     "right": 2.1
+    }
+   },
+   {
+    "total": 5.3,
+    "areas": {
+     "left": 1.9,
+     "mid": 1.6,
+     "right": 1.8
+    }
+   },
+   {
+    "total": 5.1,
+    "areas": {
+     "left": 1.7,
+     "mid": 3.3,
+     "right": 0.0
+    }
+   },
+   {
+    "total": 5.7,
+    "areas": {
+     "left": 1.7,
+     "mid": 3.1,
+     "right": 0.9
+    }
+   }
+  ]
+ },
+ "QNRF_B": {
+  "sec_per_frame": 1.29,
+  "vram_mb": 0,
+  "exact_order": "0/10",
+  "tiers_ok": "0/10",
+  "rows": [
+   {
+    "total": 238.8,
+    "areas": {
+     "arc_top": 129.1,
+     "left": 46.1,
+     "right": 55.2,
+     "plaza": 2.0
+    }
+   },
+   {
+    "total": 255.8,
+    "areas": {
+     "arc_top": 140.2,
+     "left": 50.9,
+     "right": 56.0,
+     "plaza": 1.7
+    }
+   },
+   {
+    "total": 242.9,
+    "areas": {
+     "arc_top": 137.1,
+     "left": 42.0,
+     "right": 56.6,
+     "plaza": 2.1
+    }
+   },
+   {
+    "total": 264.4,
+    "areas": {
+     "arc_top": 144.4,
+     "left": 49.9,
+     "right": 61.0,
+     "plaza": 1.8
+    }
+   },
+   {
+    "total": 264.0,
+    "areas": {
+     "arc_top": 144.6,
+     "left": 46.7,
+     "right": 59.3,
+     "plaza": 2.1
+    }
+   },
+   {
+    "total": 266.5,
+    "areas": {
+     "arc_top": 145.5,
+     "left": 43.9,
+     "right": 62.0,
+     "plaza": 3.1
+    }
+   },
+   {
+    "total": 282.0,
+    "areas": {
+     "arc_top": 154.5,
+     "left": 45.2,
+     "right": 60.7,
+     "plaza": 2.7
+    }
+   },
+   {
+    "total": 278.8,
+    "areas": {
+     "arc_top": 149.1,
+     "left": 47.5,
+     "right": 58.4,
+     "plaza": 4.1
+    }
+   },
+   {
+    "total": 268.2,
+    "areas": {
+     "arc_top": 157.6,
+     "left": 42.6,
+     "right": 51.9,
+     "plaza": 2.6
+    }
+   },
+   {
+    "total": 261.5,
+    "areas": {
+     "arc_top": 161.9,
+     "left": 38.1,
+     "right": 46.8,
+     "plaza": 3.5
+    }
+   }
+  ]
+ },
+ "QNRF_C": {
+  "sec_per_frame": 1.17,
+  "vram_mb": 0,
+  "exact_order": "7/10",
+  "tiers_ok": "8/10",
+  "rows": [
+   {
+    "total": 210.5,
+    "areas": {
+     "ring_right": 41.0,
+     "ring_left": 78.5,
+     "far_edge": 62.7,
+     "arena": 0.4
+    }
+   },
+   {
+    "total": 205.1,
+    "areas": {
+     "ring_right": 51.0,
+     "ring_left": 68.8,
+     "far_edge": 54.7,
+     "arena": 0.0
+    }
+   },
+   {
+    "total": 225.2,
+    "areas": {
+     "ring_right": 72.4,
+     "ring_left": 97.4,
+     "far_edge": 28.9,
+     "arena": 0.0
+    }
+   },
+   {
+    "total": 204.0,
+    "areas": {
+     "ring_right": 93.0,
+     "ring_left": 80.6,
+     "far_edge": 23.2,
+     "arena": 0.0
+    }
+   },
+   {
+    "total": 158.4,
+    "areas": {
+     "ring_right": 88.1,
+     "ring_left": 46.7,
+     "far_edge": 20.2,
+     "arena": 0.5
+    }
+   },
+   {
+    "total": 142.1,
+    "areas": {
+     "ring_right": 66.6,
+     "ring_left": 47.8,
+     "far_edge": 24.0,
+     "arena": 0.0
+    }
+   },
+   {
+    "total": 158.5,
+    "areas": {
+     "ring_right": 86.3,
+     "ring_left": 49.7,
+     "far_edge": 19.0,
+     "arena": 0.0
+    }
+   },
+   {
+    "total": 149.6,
+    "areas": {
+     "ring_right": 79.6,
+     "ring_left": 63.1,
+     "far_edge": 1.6,
+     "arena": 0.0
+    }
+   },
+   {
+    "total": 141.4,
+    "areas": {
+     "ring_right": 68.7,
+     "ring_left": 51.6,
+     "far_edge": 18.8,
+     "arena": 0.0
+    }
+   },
+   {
+    "total": 157.0,
+    "areas": {
+     "ring_right": 64.3,
+     "ring_left": 72.8,
+     "far_edge": 22.0,
+     "arena": 0.0
+    }
+   }
+  ]
+ },
+ "SHA_R": {
+  "sec_per_frame": 1.16,
+  "vram_mb": 0,
+  "mae": 0.75,
+  "busiest_ok": "6/10",
+  "rows": [
+   {
+    "total": 6.4,
+    "areas": {
+     "left": 1.5,
+     "mid": 2.7,
+     "right": 2.7
+    }
+   },
+   {
+    "total": 7.0,
+    "areas": {
+     "left": 1.7,
+     "mid": 2.7,
+     "right": 2.6
+    }
+   },
+   {
+    "total": 6.8,
+    "areas": {
+     "left": 1.5,
+     "mid": 2.9,
+     "right": 2.5
+    }
+   },
+   {
+    "total": 7.4,
+    "areas": {
+     "left": 2.1,
+     "mid": 2.8,
+     "right": 2.9
+    }
+   },
+   {
+    "total": 6.9,
+    "areas": {
+     "left": 2.1,
+     "mid": 2.3,
+     "right": 3.0
+    }
+   },
+   {
+    "total": 7.0,
+    "areas": {
+     "left": 2.4,
+     "mid": 2.4,
+     "right": 2.6
+    }
+   },
+   {
+    "total": 6.2,
+    "areas": {
+     "left": 1.8,
+     "mid": 2.5,
+     "right": 2.0
+    }
+   },
+   {
+    "total": 6.0,
+    "areas": {
+     "left": 1.8,
+     "mid": 1.7,
+     "right": 2.7
+    }
+   },
+   {
+    "total": 7.3,
+    "areas": {
+     "left": 1.7,
+     "mid": 4.2,
+     "right": 1.4
+    }
+   },
+   {
+    "total": 7.0,
+    "areas": {
+     "left": 1.6,
+     "mid": 4.5,
+     "right": 0.8
+    }
+   }
+  ]
+ },
+ "SHA_B": {
+  "sec_per_frame": 1.27,
+  "vram_mb": 0,
+  "exact_order": "0/10",
+  "tiers_ok": "0/10",
+  "rows": [
+   {
+    "total": 285.8,
+    "areas": {
+     "arc_top": 159.9,
+     "left": 51.9,
+     "right": 59.4,
+     "plaza": 1.4
+    }
+   },
+   {
+    "total": 306.1,
+    "areas": {
+     "arc_top": 179.5,
+     "left": 53.9,
+     "right": 58.7,
+     "plaza": 2.6
+    }
+   },
+   {
+    "total": 301.0,
+    "areas": {
+     "arc_top": 180.2,
+     "left": 45.0,
+     "right": 63.6,
+     "plaza": 2.0
+    }
+   },
+   {
+    "total": 306.2,
+    "areas": {
+     "arc_top": 178.0,
+     "left": 49.1,
+     "right": 64.6,
+     "plaza": 2.4
+    }
+   },
+   {
+    "total": 304.4,
+    "areas": {
+     "arc_top": 186.9,
+     "left": 41.4,
+     "right": 59.4,
+     "plaza": 4.0
+    }
+   },
+   {
+    "total": 314.1,
+    "areas": {
+     "arc_top": 183.4,
+     "left": 43.8,
+     "right": 65.6,
+     "plaza": 3.2
+    }
+   },
+   {
+    "total": 315.9,
+    "areas": {
+     "arc_top": 181.1,
+     "left": 52.1,
+     "right": 63.4,
+     "plaza": 3.2
+    }
+   },
+   {
+    "total": 306.7,
+    "areas": {
+     "arc_top": 180.4,
+     "left": 43.0,
+     "right": 62.8,
+     "plaza": 4.3
+    }
+   },
+   {
+    "total": 295.7,
+    "areas": {
+     "arc_top": 182.6,
+     "left": 42.8,
+     "right": 54.5,
+     "plaza": 2.6
+    }
+   },
+   {
+    "total": 304.9,
+    "areas": {
+     "arc_top": 196.9,
+     "left": 40.7,
+     "right": 53.6,
+     "plaza": 1.6
+    }
+   }
+  ]
+ },
+ "SHA_C": {
+  "sec_per_frame": 1.19,
+  "vram_mb": 0,
+  "exact_order": "6/10",
+  "tiers_ok": "9/10",
+  "rows": [
+   {
+    "total": 259.3,
+    "areas": {
+     "ring_right": 37.6,
+     "ring_left": 93.6,
+     "far_edge": 61.3,
+     "arena": 2.0
+    }
+   },
+   {
+    "total": 243.8,
+    "areas": {
+     "ring_right": 47.0,
+     "ring_left": 93.8,
+     "far_edge": 44.4,
+     "arena": 1.6
+    }
+   },
+   {
+    "total": 268.9,
+    "areas": {
+     "ring_right": 71.2,
+     "ring_left": 124.7,
+     "far_edge": 23.2,
+     "arena": 1.3
+    }
+   },
+   {
+    "total": 223.5,
+    "areas": {
+     "ring_right": 95.2,
+     "ring_left": 90.8,
+     "far_edge": 15.5,
+     "arena": 1.4
+    }
+   },
+   {
+    "total": 248.0,
+    "areas": {
+     "ring_right": 103.3,
+     "ring_left": 97.7,
+     "far_edge": 27.4,
+     "arena": 0.8
+    }
+   },
+   {
+    "total": 237.8,
+    "areas": {
+     "ring_right": 93.3,
+     "ring_left": 104.9,
+     "far_edge": 25.7,
+     "arena": 1.2
+    }
+   },
+   {
+    "total": 270.9,
+    "areas": {
+     "ring_right": 122.2,
+     "ring_left": 120.0,
+     "far_edge": 16.9,
+     "arena": 1.0
+    }
+   },
+   {
+    "total": 261.2,
+    "areas": {
+     "ring_right": 115.2,
+     "ring_left": 127.1,
+     "far_edge": 11.4,
+     "arena": 0.5
+    }
+   },
+   {
+    "total": 242.8,
+    "areas": {
+     "ring_right": 125.5,
+     "ring_left": 96.2,
+     "far_edge": 17.4,
+     "arena": 1.0
+    }
+   },
+   {
+    "total": 268.0,
+    "areas": {
+     "ring_right": 122.4,
+     "ring_left": 123.6,
+     "far_edge": 17.2,
+     "arena": 1.4
+    }
+   }
+  ]
+ }
+}

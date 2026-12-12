@@ -1,0 +1,18 @@
+# Install PyTorch first, from the CUDA index (see spikes/0-environment/NOTES.md):
+#   uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128   (confirmed working on this laptop)
+ultralytics
+supervision
+opencv-python
+numpy
+scipy
+librosa
+soundfile
+fastapi
+uvicorn[standard]
+python-multipart
+qrcode[pil]
+pillow
+httpx
+websockets
+pytest
+pytest-asyncio

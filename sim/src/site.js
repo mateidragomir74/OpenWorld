@@ -1,0 +1,115 @@
+// Site layout in Blender ground coordinates (metres): x right of the camera, y towards the stage, z up.
+// Same site as spikes/5-synthetic-crowd/look_festival.py. No three.js imports: shared by the simulation and the scene.
+
+export const CAM_BLENDER = { x: 0, y: -50, z: 22, pitchDeg: 35, lensMm: 24 };
+
+export const STAGE = { x0: -16.5, y0: 0.0, x1: 16.5, y1: 10.5 };
+export const TENTS = [  // cx, cy, sx, sy, height, wall sides
+  { cx: -27.0, cy: -12.0, sx: 8, sy: 12, h: 2.6, walls: 'ne' },
+  { cx: -27.0, cy: -26.0, sx: 8, sy: 9, h: 2.6, walls: 'w' },
+  { cx: 27.0, cy: -8.0, sx: 7, sy: 9, h: 2.6, walls: 'en' },
+  { cx: 27.5, cy: -24.0, sx: 7, sy: 8, h: 2.6, walls: 'e' },
+  { cx: -13.5, cy: -19.7, sx: 5, sy: 5, h: 2.5, walls: 'sew' },   // sound desk, inside the back area
+  { cx: -31.0, cy: 8.0, sx: 6, sy: 6, h: 2.6, walls: 'w' },
+];
+export const BAR_COUNTERS = [{ cx: 22.6, cy: -8.0, sx: 0.8, sy: 8 }, { cx: 23.3, cy: -24.0, sx: 0.8, sy: 7 }];
+export const TOWERS = [{ x: -11.8, y: -5.0 }, { x: 11.8, y: -5.0 }];
+export const PALMS = [[-17, 6, 6.5], [17, 7, 7.0], [-24, -3, 5.5], [24.5, -1, 6.0], [25, 14, 6.5], [-36, -6, 6.0], [-8, 12, 7], [9, 13, 6.5], [30, -32, 5.5]];
+export const SOUND_DESK = { x: -13.5, y: -18.2 };
+
+// areas where people may stand and walk outside the zones (x0, y0, x1, y1)
+export const SIDE_RECTS = [
+  [-22.4, -37.0, -16.9, -1.0], [16.9, -37.0, 22.0, -1.0],      // paths along the back area
+  [-15.4, -13.6, -9.2, -1.8], [9.2, -13.6, 15.4, -1.8],        // beside the pen
+  [-28.0, -45.5, 26.0, -36.0],                                  // entrance strip behind the back area
+  [-58.0, -40.0, -32.5, 4.0],                                   // open sand beyond the left tents
+];
+
+export const BACK_POLY = [[-16, -34], [16, -34], [16, -14], [-16, -14]];
+export const MAX_PEN_W = 30, MIN_PEN_W = 8, MAX_PEN_D = 13, MIN_PEN_D = 6;
+
+function seg(a, b, bunting = false, kind = 'barrier') { return { a, b, bunting, kind }; }
+
+// Everything that depends on the pen size.
+export function buildSite(penW = 16, penD = 13) {
+  penW = Math.min(MAX_PEN_W, Math.max(MIN_PEN_W, penW));
+  penD = Math.min(MAX_PEN_D, Math.max(MIN_PEN_D, penD));
+  const hw = penW / 2, yFront = -1, yBack = -1 - penD;
+  const pen = [[-hw, yBack], [hw, yBack], [hw, yFront], [-hw, yFront]];
+  const gy = yFront - 0.69 * penD, gh = Math.min(2.5, penD * 0.25);        // side gate centre and half width
+  const rh = Math.min(4, hw - 1);                                           // rear gate half width
+  const bx = hw + 0.1, by0 = yFront + 0.2, by1 = yBack - 0.1;
+  const barriers = [
+    seg([-bx, by0], [bx, by0], true),
+    seg([-bx, by0], [-bx, gy + gh], true), seg([-bx, gy - gh], [-bx, by1], true),
+    seg([bx, by0], [bx, gy + gh], true), seg([bx, gy - gh], [bx, by1], true),
+    seg([-bx, by1], [-rh, by1], true), seg([rh, by1], [bx, by1], true),
+  ];
+  if (bx < 16.1) {
+    barriers.push(seg([-16.1, -14.1], [-bx, -14.1]), seg([bx, -14.1], [16.1, -14.1]));
+  }
+  barriers.push(seg([-16.1, -14.1], [-16.1, -22], true), seg([-16.1, -26], [-16.1, -34.2]),
+    seg([16.1, -14.1], [16.1, -22], true), seg([16.1, -26], [16.1, -34.2]), seg([-16.1, -34.2], [16.1, -34.2], true));
+  // split into collision pieces of at most 1.25 m
+  const pieces = [];
+  for (const s of barriers) {
+    const L = Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]), k = Math.max(1, Math.ceil(L / 1.25));
+    for (let i = 0; i < k; i++) {
+      pieces.push([s.a[0] + (s.b[0] - s.a[0]) * i / k, s.a[1] + (s.b[1] - s.a[1]) * i / k,
+        s.a[0] + (s.b[0] - s.a[0]) * (i + 1) / k, s.a[1] + (s.b[1] - s.a[1]) * (i + 1) / k]);
+    }
+  }
+  const rects = [[STAGE.x0, STAGE.y0, STAGE.x1, STAGE.y1]];
+  for (const t of TENTS) rects.push([t.cx - t.sx / 2 - 0.2, t.cy - t.sy / 2 - 0.2, t.cx + t.sx / 2 + 0.2, t.cy + t.sy / 2 + 0.2]);
+  for (const c of BAR_COUNTERS) rects.push([c.cx - c.sx / 2, c.cy - c.sy / 2, c.cx + c.sx / 2, c.cy + c.sy / 2]);
+  const circles = [];
+  for (const t of TOWERS) circles.push([t.x, t.y, 0.5]);
+  for (const p of PALMS) circles.push([p[0], p[1], 0.3]);
+
+  // bar queues: polyline of slots 0.62 m apart, slot 0 is served
+  // Serpentine lanes, 0.62 m between people along a lane, 1 m between lanes. Slot 0 is served at the counter.
+  function serpentine(name, y0, dy, xa, xb, lanes, serve) {
+    const slots = [];
+    for (let l = 0; l < lanes; l++) {
+      const y = y0 + dy * l, from = l % 2 === 0 ? xa : xb, to = l % 2 === 0 ? xb : xa, n = Math.floor(Math.abs(to - from) / 0.62);
+      for (let k = 0; k <= n; k++) slots.push([from + (to - from) * k / n, y]);
+    }
+    const xs = [xa, xb], m = 0.55, ylo = Math.min(y0, y0 + dy * (lanes - 1)) - m, yhi = Math.max(y0, y0 + dy * (lanes - 1)) + m;
+    return { name, slots, serve, poly: [[Math.min(...xs) - m, ylo], [Math.max(...xs) + m, ylo], [Math.max(...xs) + m, yhi], [Math.min(...xs) - m, yhi]] };
+  }
+  const queues = [
+    serpentine('bar1', -5.8, -1.0, 21.4, 13.2, 4, [22.3, -5.8]),      // 4 lanes of 14 = 56 people, east of the pen
+    serpentine('bar2', -29.3, -1.0, 23.5, 29.0, 5, [23.3, -28.2]),    // 5 lanes of 9 = 45 people, south of the second counter
+  ];
+
+  // route graph (straight edges, all unblocked, checked by the self-test)
+  const N = []; const E = [];
+  const node = (name, x, y) => { N.push({ name, x, y }); return N.length - 1; };
+  const edge = (a, b, k = null) => E.push([a, b, k]);
+  const S0 = node('S0', -37, -38.5), S1 = node('S1', -19.3, -38.5), S2 = node('S2', 0, -38.5), S3 = node('S3', 19.3, -38.5), S4 = node('S4', 26, -38.5);
+  const EN = node('EN', 0, -46.5);
+  edge(S0, S1); edge(S1, S2); edge(S2, S3); edge(S3, S4); edge(EN, S2);
+  const LC1 = node('LC1', -19.3, -24), LC2 = node('LC2', -19.3, -19.8), LC3 = node('LC3', -19.3, gy), LC4 = node('LC4', -19.3, -3.5);
+  const RC1 = node('RC1', 19.3, -24), RC2 = node('RC2', 19.3, -16.2), RC3 = node('RC3', 19.3, gy), RC4 = node('RC4', 19.3, -3.5);
+  edge(S1, LC1); edge(LC1, LC2); edge(LC2, LC3); edge(LC3, LC4);
+  edge(S3, RC1); edge(RC1, RC2); edge(RC2, RC3); edge(RC3, RC4);
+  const FL1 = node('FL1', -33.5, -19.8), FL2 = node('FL2', -38, -19.8), FL3 = node('FL3', -38, -35), FL4 = node('FL4', -38, -3);
+  edge(LC2, FL1); edge(FL1, FL2); edge(FL2, FL3); edge(FL3, S0); edge(FL2, FL4);
+  const BLi = node('BLi', -14.6, -24), BRi = node('BRi', 14.6, -24);
+  edge(LC1, BLi, 'back'); edge(RC1, BRi, 'back');
+  const topY = Math.min(-15.3, yBack - 1.2);
+  const BTop = node('BTop', 0, topY), PRi = node('PRi', 0, yBack + 1.3);
+  const BC = node('BC', 0, -27.5);
+  edge(BTop, PRi, 'front'); edge(BTop, BC, 'back'); edge(BC, BLi, 'back'); edge(BC, BRi, 'back');
+  const PLo = node('PLo', -hw - 1.4, gy), PRo = node('PRo', hw + 1.4, gy), PLi = node('PLi', -hw + 1.3, gy), PRi2 = node('PRi2', hw - 1.3, gy);
+  edge(PLo, PLi, 'front'); edge(PRo, PRi2, 'front'); edge(LC3, PLo); edge(RC3, PRo); edge(PLi, PRi, 'front'); edge(PRi2, PRi, 'front');
+  const BQ1 = node('BQ1', 20.4, -10.2), BQ2 = node('BQ2', 29.6, -35.2);
+  edge(RC3, BQ1); edge(S4, BQ2);
+  const entries = {
+    front: [PRi, PLi, PRi2],
+    back: [BTop, BLi, BRi],
+    bar1: [BQ1, RC3], bar2: [BQ2, S4],
+  };
+  const sideEntries = N.map((n, i) => i).filter(i => !['PLi', 'PRi', 'PRi2'].includes(N[i].name));
+  return { penW, penD, pen, back: BACK_POLY, barriers, pieces, rects, circles, queues, gates: { gy, gh, rh }, nodes: N, edges: E, entries, sideEntries, ids: { EN, S2 } };
+}

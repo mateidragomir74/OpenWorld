@@ -1,0 +1,59 @@
+{
+ "_note": "By-eye judgements by the AI builder (not a person), written before any detector output was looked at, from data/work/fixed frames (10 evenly spread frames, index 0-9) with the areas of areas_fixed.json drawn.",
+ "mixkit-4401": {
+  "order_densest_first": {
+   "all_frames": "far_crowd is first (hundreds of tiny people) in all 10 frames"
+  },
+  "second_place_centre_vs_front_right": {
+   "0": "tie (both about 0, cars only)",
+   "1": "front_right",
+   "2": "crossing_centre",
+   "3": "front_right",
+   "4": "crossing_centre",
+   "5": "tie (both about 2)",
+   "6": "crossing_centre",
+   "7": "front_right",
+   "8": "front_right",
+   "9": "crossing_centre"
+  },
+  "approx_people_crossing_centre": {
+   "0": 0,
+   "1": 0,
+   "2": 35,
+   "3": 3,
+   "4": 70,
+   "5": 2,
+   "6": 100,
+   "7": 0,
+   "8": 3,
+   "9": 20
+  },
+  "approx_people_front_right": {
+   "0": 0,
+   "1": 7,
+   "2": 10,
+   "3": 10,
+   "4": 10,
+   "5": 2,
+   "6": 10,
+   "7": 3,
+   "8": 8,
+   "9": 10
+  },
+  "crop_head_counts": {
+   "c1": 33,
+   "c2": 36,
+   "c3": 45
+  },
+  "crop_count_notes": "c3 is the far crowd, heads overlap and are a few pixels wide: plus or minus 10"
+ },
+ "pexels-7353408": {
+  "order": "left_block > top_rows > right_edge in all 10 frames (people barely move); approx 17 / 13 / 2; left vs top is the close call",
+  "crop_head_counts": {
+   "c1": 28,
+   "c2": 22,
+   "c3": 36
+  },
+  "crop_count_notes": "c3 (top half of the frame) is approximate, plus or minus 5"
+ }
+}

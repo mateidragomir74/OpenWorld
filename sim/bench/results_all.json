@@ -1,0 +1,3686 @@
+{
+ "w_clear": {
+  "run": "w_clear",
+  "frame_size": [
+   1920,
+   1080
+  ],
+  "scenario": {
+   "front": 224,
+   "back": 606,
+   "total": 1294,
+   "weather": "clear",
+   "camPreset": "mast",
+   "energy": 0.5,
+   "clump": 0.6,
+   "rush": 1.6,
+   "transferTime": 2
+  },
+  "packed_true_front": 560.0,
+  "estimators": {
+   "detector": {
+    "n_samples": 150,
+    "samples_per_s": 3.33,
+    "detection_share_by_phase": {
+     "front": {
+      "calm": 0.0035,
+      "surge": 0.0016,
+      "hold": 0.0174,
+      "dispersal": 0.018
+     },
+     "back": {
+      "calm": 0.2571,
+      "surge": 0.3213,
+      "hold": 0.5151,
+      "dispersal": 0.5064
+     }
+    },
+    "raw_measure_mean_by_phase": {
+     "front": {
+      "calm": 0.79,
+      "surge": 0.52,
+      "hold": 9.72,
+      "dispersal": 8.79
+     },
+     "back": {
+      "calm": 155.79,
+      "surge": 162.61,
+      "hold": 140.56,
+      "dispersal": 136.88
+     }
+    },
+    "spearman_raw_vs_true": {
+     "front": 0.8096157612677779,
+     "back": 0.7852538824491591,
+     "both_zones_pooled": 0.44841727717882907
+    },
+    "spearman_estimate_vs_true": {
+     "front": 0.7976200970025817,
+     "back": 0.7757409130611899
+    },
+    "mape_pct": {
+     "front": {
+      "calm": 34.6,
+      "surge": 93.4,
+      "hold": 363.2,
+      "dispersal": 399.6
+     },
+     "back": {
+      "calm": 2.5,
+      "surge": 29.5,
+      "hold": 106.6,
+      "dispersal": 100.8
+     }
+    },
+    "bias_pct": {
+     "front": {
+      "calm": 11.1,
+      "surge": -89.5,
+      "hold": 364.8,
+      "dispersal": 399.5
+     },
+     "back": {
+      "calm": 0.5,
+      "surge": 25.2,
+      "hold": 106.5,
+      "dispersal": 100.8
+     }
+    },
+    "mape_pct_all": {
+     "front": 237.4,
+     "back": 64.7
+    },
+    "ranking_share_correct": {
+     "smoothed_estimate": {
+      "all": 0.96,
+      "calm": 1.0,
+      "surge": 0.818,
+      "hold": 1.0,
+      "dispersal": 1.0
+     },
+     "raw_measure_scaled": 0.98
+    },
+    "truth_front_fuller_share": {
+     "calm": 0.0,
+     "surge": 0.182,
+     "hold": 1.0,
+     "dispersal": 1.0
+    },
+    "crowded": {
+     "line_people": 476.0,
+     "truth_cross_s": 19.4,
+     "estimate_cross_s": 19.8,
+     "lag_s": 0.4,
+     "hold_crossings_of_line": 0,
+     "hold_share_above_line": 1.0,
+     "estimate_max_in_hold": 3384.9
+    },
+    "dispersal_front": {
+     "true_before": 560.0,
+     "true_after": 436.6,
+     "est_before": 2369.4,
+     "est_after": 2256.6,
+     "true_drop": 123.4,
+     "est_drop": 112.8
+    },
+    "updates_per_s": 8.36,
+    "seconds_per_update": 0.12,
+    "verdict": {
+     "ranking_8_of_10": {
+      "value": 0.96,
+      "pass": true
+     },
+     "crowded_within_3s": {
+      "value": 0.4,
+      "pass": true
+     },
+     "no_flicker_in_hold": {
+      "value": 0,
+      "pass": true
+     }
+    },
+    "estimator": "detector",
+    "calibration": {
+     "frames_used": "calm phase only (samples with t < 10 s: 34)",
+     "scale_people_per_detection": {
+      "front": 282.0740740740741,
+      "back": 3.8897489144798945
+     }
+    }
+   },
+   "headblob": {
+    "n_samples": 150,
+    "samples_per_s": 3.33,
+    "detection_share_by_phase": {
+     "front": {
+      "calm": 0.0752,
+      "surge": 0.0601,
+      "hold": 0.0482,
+      "dispersal": 0.0419
+     },
+     "back": {
+      "calm": 0.4177,
+      "surge": 0.4058,
+      "hold": 0.5414,
+      "dispersal": 0.5533
+     }
+    },
+    "raw_measure_mean_by_phase": {
+     "front": {
+      "calm": 16.85,
+      "surge": 19.48,
+      "hold": 26.84,
+      "dispersal": 20.52
+     },
+     "back": {
+      "calm": 253.15,
+      "surge": 205.36,
+      "hold": 147.72,
+      "dispersal": 149.55
+     }
+    },
+    "spearman_raw_vs_true": {
+     "front": 0.7857204149757642,
+     "back": 0.8180663408215096,
+     "both_zones_pooled": 0.4770047403428438
+    },
+    "spearman_estimate_vs_true": {
+     "front": 0.883428136196885,
+     "back": 0.8708502773041499
+    },
+    "mape_pct": {
+     "front": {
+      "calm": 50.8,
+      "surge": 29.1,
+      "hold": 6.1,
+      "dispersal": 10.2
+     },
+     "back": {
+      "calm": 3.3,
+      "surge": 5.5,
+      "hold": 1.5,
+      "dispersal": 7.5
+     }
+    },
+    "bias_pct": {
+     "front": {
+      "calm": 50.8,
+      "surge": 27.0,
+      "hold": 2.1,
+      "dispersal": -8.2
+     },
+     "back": {
+      "calm": 3.3,
+      "surge": 4.2,
+      "hold": 0.8,
+      "dispersal": 7.5
+     }
+    },
+    "mape_pct_all": {
+     "front": 22.2,
+     "back": 4.1
+    },
+    "ranking_share_correct": {
+     "smoothed_estimate": {
+      "all": 0.953,
+      "calm": 1.0,
+      "surge": 0.879,
+      "hold": 1.0,
+      "dispersal": 0.909
+     },
+     "raw_measure_scaled": 0.927
+    },
+    "truth_front_fuller_share": {
+     "calm": 0.0,
+     "surge": 0.182,
+     "hold": 1.0,
+     "dispersal": 1.0
+    },
+    "crowded": {
+     "line_people": 476.0,
+     "truth_cross_s": 19.4,
+     "estimate_cross_s": 17.1,
+     "lag_s": -2.3,
+     "hold_crossings_of_line": 0,
+     "hold_share_above_line": 1.0,
+     "estimate_max_in_hold": 621.0
+    },
+    "dispersal_front": {
+     "true_before": 560.0,
+     "true_after": 436.6,
+     "est_before": 569.2,
+     "est_after": 377.1,
+     "true_drop": 123.4,
+     "est_drop": 192.1
+    },
+    "updates_per_s": 4.25,
+    "seconds_per_update": 0.235,
+    "verdict": {
+     "ranking_8_of_10": {
+      "value": 0.953,
+      "pass": true
+     },
+     "crowded_within_3s": {
+      "value": -2.3,
+      "pass": true
+     },
+     "no_flicker_in_hold": {
+      "value": 0,
+      "pass": true
+     }
+    },
+    "estimator": "headblob",
+    "calibration": {
+     "labelled_frames": [
+      {
+       "t_s": 5.1,
+       "true": {
+        "front": 224.0,
+        "back": 606.0
+       }
+      },
+      {
+       "t_s": 15.0,
+       "true": {
+        "front": 308.0,
+        "back": 523.0
+       }
+      },
+      {
+       "t_s": 27.0,
+       "true": {
+        "front": 560.0,
+        "back": 270.0
+       }
+      },
+      {
+       "t_s": 42.9,
+       "true": {
+        "front": 438.0,
+        "back": 270.0
+       }
+      }
+     ],
+     "note": "piecewise-linear map blobs -> people per zone through these 4 labelled frames of the same run, no empty frame"
+    }
+   }
+  }
+ },
+ "w_overcast": {
+  "run": "w_overcast",
+  "frame_size": [
+   1920,
+   1080
+  ],
+  "scenario": {
+   "front": 224,
+   "back": 606,
+   "total": 1294,
+   "weather": "overcast",
+   "camPreset": "mast",
+   "energy": 0.5,
+   "clump": 0.6,
+   "rush": 1.6,
+   "transferTime": 2
+  },
+  "packed_true_front": 560.0,
+  "estimators": {
+   "detector": {
+    "n_samples": 150,
+    "samples_per_s": 3.33,
+    "detection_share_by_phase": {
+     "front": {
+      "calm": 0.0049,
+      "surge": 0.0022,
+      "hold": 0.0188,
+      "dispersal": 0.0203
+     },
+     "back": {
+      "calm": 0.2914,
+      "surge": 0.3452,
+      "hold": 0.5517,
+      "dispersal": 0.5522
+     }
+    },
+    "raw_measure_mean_by_phase": {
+     "front": {
+      "calm": 1.09,
+      "surge": 0.73,
+      "hold": 10.46,
+      "dispersal": 9.94
+     },
+     "back": {
+      "calm": 176.62,
+      "surge": 174.67,
+      "hold": 150.54,
+      "dispersal": 149.24
+     }
+    },
+    "spearman_raw_vs_true": {
+     "front": 0.7960874638240135,
+     "back": 0.8424885172219237,
+     "both_zones_pooled": 0.4653284205540508
+    },
+    "spearman_estimate_vs_true": {
+     "front": 0.774137726573815,
+     "back": 0.8427771803459175
+    },
+    "mape_pct": {
+     "front": {
+      "calm": 62.3,
+      "surge": 77.9,
+      "hold": 263.9,
+      "dispersal": 326.4
+     },
+     "back": {
+      "calm": 2.7,
+      "surge": 23.4,
+      "hold": 93.5,
+      "dispersal": 92.3
+     }
+    },
+    "bias_pct": {
+     "front": {
+      "calm": -8.1,
+      "surge": -76.9,
+      "hold": 263.5,
+      "dispersal": 320.6
+     },
+     "back": {
+      "calm": 1.6,
+      "surge": 19.1,
+      "hold": 93.4,
+      "dispersal": 92.3
+     }
+    },
+    "mape_pct_all": {
+     "front": 191.0,
+     "back": 57.2
+    },
+    "ranking_share_correct": {
+     "smoothed_estimate": {
+      "all": 0.947,
+      "calm": 1.0,
+      "surge": 0.818,
+      "hold": 0.96,
+      "dispersal": 1.0
+     },
+     "raw_measure_scaled": 0.96
+    },
+    "truth_front_fuller_share": {
+     "calm": 0.0,
+     "surge": 0.182,
+     "hold": 1.0,
+     "dispersal": 1.0
+    },
+    "crowded": {
+     "line_people": 476.0,
+     "truth_cross_s": 19.4,
+     "estimate_cross_s": 20.7,
+     "lag_s": 1.3,
+     "hold_crossings_of_line": 1,
+     "hold_share_above_line": 0.96,
+     "estimate_max_in_hold": 2470.1
+    },
+    "dispersal_front": {
+     "true_before": 560.0,
+     "true_after": 436.6,
+     "est_before": 1852.5,
+     "est_after": 2241.3,
+     "true_drop": 123.4,
+     "est_drop": -388.8
+    },
+    "updates_per_s": 6.84,
+    "seconds_per_update": 0.146,
+    "verdict": {
+     "ranking_8_of_10": {
+      "value": 0.947,
+      "pass": true
+     },
+     "crowded_within_3s": {
+      "value": 1.3,
+      "pass": true
+     },
+     "no_flicker_in_hold": {
+      "value": 1,
+      "pass": false
+     }
+    },
+    "estimator": "detector",
+    "calibration": {
+     "frames_used": "calm phase only (samples with t < 10 s: 34)",
+     "scale_people_per_detection": {
+      "front": 205.83783783783784,
+      "back": 3.4311407160699416
+     }
+    }
+   },
+   "headblob": {
+    "n_samples": 150,
+    "samples_per_s": 3.33,
+    "detection_share_by_phase": {
+     "front": {
+      "calm": 0.1436,
+      "surge": 0.126,
+      "hold": 0.1177,
+      "dispersal": 0.1054
+     },
+     "back": {
+      "calm": 0.6702,
+      "surge": 0.6228,
+      "hold": 0.7545,
+      "dispersal": 0.7462
+     }
+    },
+    "raw_measure_mean_by_phase": {
+     "front": {
+      "calm": 32.18,
+      "surge": 40.85,
+      "hold": 65.58,
+      "dispersal": 51.58
+     },
+     "back": {
+      "calm": 406.15,
+      "surge": 315.15,
+      "hold": 205.86,
+      "dispersal": 201.67
+     }
+    },
+    "spearman_raw_vs_true": {
+     "front": 0.9364616434562342,
+     "back": 0.8292449579103114,
+     "both_zones_pooled": 0.5163375817760552
+    },
+    "spearman_estimate_vs_true": {
+     "front": 0.9475120271473633,
+     "back": 0.8878037125630571
+    },
+    "mape_pct": {
+     "front": {
+      "calm": 7.2,
+      "surge": 14.1,
+      "hold": 14.4,
+      "dispersal": 16.5
+     },
+     "back": {
+      "calm": 1.3,
+      "surge": 5.8,
+      "hold": 2.3,
+      "dispersal": 2.7
+     }
+    },
+    "bias_pct": {
+     "front": {
+      "calm": 6.9,
+      "surge": -12.7,
+      "hold": -3.7,
+      "dispersal": -14.9
+     },
+     "back": {
+      "calm": -1.3,
+      "surge": 0.7,
+      "hold": 0.8,
+      "dispersal": 2.7
+     }
+    },
+    "mape_pct_all": {
+     "front": 13.2,
+     "back": 3.0
+    },
+    "ranking_share_correct": {
+     "smoothed_estimate": {
+      "all": 0.993,
+      "calm": 1.0,
+      "surge": 0.97,
+      "hold": 1.0,
+      "dispersal": 1.0
+     },
+     "raw_measure_scaled": 0.98
+    },
+    "truth_front_fuller_share": {
+     "calm": 0.0,
+     "surge": 0.182,
+     "hold": 1.0,
+     "dispersal": 1.0
+    },
+    "crowded": {
+     "line_people": 476.0,
+     "truth_cross_s": 19.4,
+     "estimate_cross_s": 24.3,
+     "lag_s": 4.9,
+     "hold_crossings_of_line": 1,
+     "hold_share_above_line": 0.72,
+     "estimate_max_in_hold": 668.0
+    },
+    "dispersal_front": {
+     "true_before": 560.0,
+     "true_after": 436.6,
+     "est_before": 614.0,
+     "est_after": 298.0,
+     "true_drop": 123.4,
+     "est_drop": 316.0
+    },
+    "updates_per_s": 4.0,
+    "seconds_per_update": 0.25,
+    "verdict": {
+     "ranking_8_of_10": {
+      "value": 0.993,
+      "pass": true
+     },
+     "crowded_within_3s": {
+      "value": 4.9,
+      "pass": false
+     },
+     "no_flicker_in_hold": {
+      "value": 1,
+      "pass": false
+     }
+    },
+    "estimator": "headblob",
+    "calibration": {
+     "labelled_frames": [
+      {
+       "t_s": 5.1,
+       "true": {
+        "front": 224.0,
+        "back": 606.0
+       }
+      },
+      {
+       "t_s": 15.0,
+       "true": {
+        "front": 308.0,
+        "back": 523.0
+       }
+      },
+      {
+       "t_s": 27.0,
+       "true": {
+        "front": 560.0,
+        "back": 270.0
+       }
+      },
+      {
+       "t_s": 42.9,
+       "true": {
+        "front": 438.0,
+        "back": 270.0
+       }
+      }
+     ],
+     "note": "piecewise-linear map blobs -> people per zone through these 4 labelled frames of the same run, no empty frame"
+    }
+   }
+  }
+ },
+ "w_haze": {
+  "run": "w_haze",
+  "frame_size": [
+   1920,
+   1080
+  ],
+  "scenario": {
+   "front": 224,
+   "back": 606,
+   "total": 1294,
+   "weather": "haze",
+   "camPreset": "mast",
+   "energy": 0.5,
+   "clump": 0.6,
+   "rush": 1.6,
+   "transferTime": 2
+  },
+  "packed_true_front": 560.0,
+  "estimators": {
+   "detector": {
+    "n_samples": 150,
+    "samples_per_s": 3.33,
+    "detection_share_by_phase": {
+     "front": {
+      "calm": 0.0014,
+      "surge": 0.0022,
+      "hold": 0.0225,
+      "dispersal": 0.0226
+     },
+     "back": {
+      "calm": 0.2715,
+      "surge": 0.3273,
+      "hold": 0.5187,
+      "dispersal": 0.508
+     }
+    },
+    "raw_measure_mean_by_phase": {
+     "front": {
+      "calm": 0.32,
+      "surge": 0.73,
+      "hold": 12.56,
+      "dispersal": 11.06
+     },
+     "back": {
+      "calm": 164.56,
+      "surge": 165.61,
+      "hold": 141.52,
+      "dispersal": 137.3
+     }
+    },
+    "spearman_raw_vs_true": {
+     "front": 0.8395874963298532,
+     "back": 0.8167831508883908,
+     "both_zones_pooled": 0.4636039084255259
+    },
+    "spearman_estimate_vs_true": {
+     "front": 0.8586500049290168,
+     "back": 0.8365743572278713
+    },
+    "mape_pct": {
+     "front": {
+      "calm": 103.2,
+      "surge": 124.2,
+      "hold": 1410.7,
+      "dispersal": 1554.1
+     },
+     "back": {
+      "calm": 1.2,
+      "surge": 26.2,
+      "hold": 91.7,
+      "dispersal": 85.3
+     }
+    },
+    "bias_pct": {
+     "front": {
+      "calm": -90.9,
+      "surge": -35.3,
+      "hold": 1416.1,
+      "dispersal": 1541.9
+     },
+     "back": {
+      "calm": 0.8,
+      "surge": 22.1,
+      "hold": 91.7,
+      "dispersal": 85.3
+     }
+    },
+    "mape_pct_all": {
+     "front": 862.9,
+     "back": 55.4
+    },
+    "ranking_share_correct": {
+     "smoothed_estimate": {
+      "all": 0.933,
+      "calm": 0.971,
+      "surge": 0.727,
+      "hold": 1.0,
+      "dispersal": 1.0
+     },
+     "raw_measure_scaled": 0.88
+    },
+    "truth_front_fuller_share": {
+     "calm": 0.0,
+     "surge": 0.182,
+     "hold": 1.0,
+     "dispersal": 1.0
+    },
+    "crowded": {
+     "line_people": 476.0,
+     "truth_cross_s": 19.4,
+     "estimate_cross_s": 11.1,
+     "lag_s": -8.3,
+     "hold_crossings_of_line": 0,
+     "hold_share_above_line": 1.0,
+     "estimate_max_in_hold": 10385.5
+    },
+    "dispersal_front": {
+     "true_before": 560.0,
+     "true_after": 436.6,
+     "est_before": 7339.1,
+     "est_after": 8231.4,
+     "true_drop": 123.4,
+     "est_drop": -892.3
+    },
+    "updates_per_s": 10.88,
+    "seconds_per_update": 0.092,
+    "verdict": {
+     "ranking_8_of_10": {
+      "value": 0.933,
+      "pass": true
+     },
+     "crowded_within_3s": {
+      "value": -8.3,
+      "pass": true
+     },
+     "no_flicker_in_hold": {
+      "value": 0,
+      "pass": true
+     }
+    },
+    "estimator": "detector",
+    "calibration": {
+     "frames_used": "calm phase only (samples with t < 10 s: 34)",
+     "scale_people_per_detection": {
+      "front": 692.3636363636364,
+      "back": 3.682573726541555
+     }
+    }
+   },
+   "headblob": {
+    "n_samples": 150,
+    "samples_per_s": 3.33,
+    "detection_share_by_phase": {
+     "front": {
+      "calm": 0.0096,
+      "surge": 0.0049,
+      "hold": 0.0063,
+      "dispersal": 0.0054
+     },
+     "back": {
+      "calm": 0.0597,
+      "surge": 0.0674,
+      "hold": 0.1004,
+      "dispersal": 0.0956
+     }
+    },
+    "raw_measure_mean_by_phase": {
+     "front": {
+      "calm": 2.15,
+      "surge": 1.58,
+      "hold": 3.5,
+      "dispersal": 2.67
+     },
+     "back": {
+      "calm": 36.21,
+      "surge": 34.12,
+      "hold": 27.4,
+      "dispersal": 25.85
+     }
+    },
+    "spearman_raw_vs_true": {
+     "front": 0.5457711687840267,
+     "back": 0.7585515998239973,
+     "both_zones_pooled": 0.3811317163532423
+    },
+    "spearman_estimate_vs_true": {
+     "front": null,
+     "back": 0.8981312572645886
+    },
+    "mape_pct": {
+     "front": {
+      "calm": 0.0,
+      "surge": 26.3,
+      "hold": 59.8,
+      "dispersal": 53.8
+     },
+     "back": {
+      "calm": 10.5,
+      "surge": 9.4,
+      "hold": 0.9,
+      "dispersal": 0.1
+     }
+    },
+    "bias_pct": {
+     "front": {
+      "calm": 0.0,
+      "surge": -30.9,
+      "hold": -59.8,
+      "dispersal": -54.2
+     },
+     "back": {
+      "calm": -10.5,
+      "surge": -3.0,
+      "hold": -1.0,
+      "dispersal": -0.1
+     }
+    },
+    "mape_pct_all": {
+     "front": 37.5,
+     "back": 4.8
+    },
+    "ranking_share_correct": {
+     "smoothed_estimate": {
+      "all": 0.407,
+      "calm": 1.0,
+      "surge": 0.818,
+      "hold": 0.0,
+      "dispersal": 0.0
+     },
+     "raw_measure_scaled": 0.407
+    },
+    "truth_front_fuller_share": {
+     "calm": 0.0,
+     "surge": 0.182,
+     "hold": 1.0,
+     "dispersal": 1.0
+    },
+    "crowded": {
+     "line_people": 476.0,
+     "truth_cross_s": 19.4,
+     "estimate_cross_s": null,
+     "lag_s": null,
+     "hold_crossings_of_line": 0,
+     "hold_share_above_line": 0.0,
+     "estimate_max_in_hold": 224.0
+    },
+    "dispersal_front": {
+     "true_before": 560.0,
+     "true_after": 436.6,
+     "est_before": 224.0,
+     "est_after": 224.0,
+     "true_drop": 123.4,
+     "est_drop": 0.0
+    },
+    "updates_per_s": 4.37,
+    "seconds_per_update": 0.229,
+    "verdict": {
+     "ranking_8_of_10": {
+      "value": 0.407,
+      "pass": false
+     },
+     "crowded_within_3s": {
+      "value": null,
+      "pass": false
+     },
+     "no_flicker_in_hold": {
+      "value": "0 crossings but never crowded",
+      "pass": false
+     }
+    },
+    "estimator": "headblob",
+    "calibration": {
+     "labelled_frames": [
+      {
+       "t_s": 5.1,
+       "true": {
+        "front": 224.0,
+        "back": 606.0
+       }
+      },
+      {
+       "t_s": 15.0,
+       "true": {
+        "front": 308.0,
+        "back": 523.0
+       }
+      },
+      {
+       "t_s": 27.0,
+       "true": {
+        "front": 560.0,
+        "back": 270.0
+       }
+      },
+      {
+       "t_s": 42.9,
+       "true": {
+        "front": 438.0,
+        "back": 270.0
+       }
+      }
+     ],
+     "note": "piecewise-linear map blobs -> people per zone through these 4 labelled frames of the same run, no empty frame"
+    }
+   }
+  }
+ },
+ "w_fog": {
+  "run": "w_fog",
+  "frame_size": [
+   1920,
+   1080
+  ],
+  "scenario": {
+   "front": 224,
+   "back": 606,
+   "total": 1294,
+   "weather": "fog",
+   "camPreset": "mast",
+   "energy": 0.5,
+   "clump": 0.6,
+   "rush": 1.6,
+   "transferTime": 2
+  },
+  "packed_true_front": 560.0,
+  "estimators": {
+   "detector": {
+    "n_samples": 150,
+    "samples_per_s": 3.33,
+    "detection_share_by_phase": {
+     "front": {
+      "calm": 0.0,
+      "surge": 0.0,
+      "hold": 0.0006,
+      "dispersal": 0.0005
+     },
+     "back": {
+      "calm": 0.1866,
+      "surge": 0.2291,
+      "hold": 0.4017,
+      "dispersal": 0.3998
+     }
+    },
+    "raw_measure_mean_by_phase": {
+     "front": {
+      "calm": 0.0,
+      "surge": 0.0,
+      "hold": 0.32,
+      "dispersal": 0.24
+     },
+     "back": {
+      "calm": 113.09,
+      "surge": 115.94,
+      "hold": 109.6,
+      "dispersal": 108.06
+     }
+    },
+    "spearman_raw_vs_true": {
+     "front": 0.33397883538080464,
+     "back": 0.30244476413899074,
+     "both_zones_pooled": 0.2012499196339267
+    },
+    "spearman_estimate_vs_true": {
+     "front": 0.2511226297001306,
+     "back": 0.4871542821211023
+    },
+    "mape_pct": {
+     "front": {
+      "calm": 100.0,
+      "surge": 100.0,
+      "hold": 262.4,
+      "dispersal": 183.5
+     },
+     "back": {
+      "calm": 3.6,
+      "surge": 28.5,
+      "hold": 114.7,
+      "dispersal": 115.8
+     }
+    },
+    "bias_pct": {
+     "front": {
+      "calm": -100.0,
+      "surge": -100.0,
+      "hold": 91.4,
+      "dispersal": -5.7
+     },
+     "back": {
+      "calm": -1.5,
+      "surge": 24.4,
+      "hold": 114.4,
+      "dispersal": 115.8
+     }
+    },
+    "mape_pct_all": {
+     "front": 172.5,
+     "back": 70.8
+    },
+    "ranking_share_correct": {
+     "smoothed_estimate": {
+      "all": 0.467,
+      "calm": 1.0,
+      "surge": 0.818,
+      "hold": 0.14,
+      "dispersal": 0.061
+     },
+     "raw_measure_scaled": 0.527
+    },
+    "truth_front_fuller_share": {
+     "calm": 0.0,
+     "surge": 0.182,
+     "hold": 1.0,
+     "dispersal": 1.0
+    },
+    "crowded": {
+     "line_people": 476.0,
+     "truth_cross_s": 19.4,
+     "estimate_cross_s": 27.0,
+     "lag_s": 7.6,
+     "hold_crossings_of_line": 4,
+     "hold_share_above_line": 0.14,
+     "estimate_max_in_hold": 7616.0
+    },
+    "dispersal_front": {
+     "true_before": 560.0,
+     "true_after": 436.6,
+     "est_before": 0.0,
+     "est_after": 0.0,
+     "true_drop": 123.4,
+     "est_drop": 0.0
+    },
+    "updates_per_s": 11.6,
+    "seconds_per_update": 0.086,
+    "verdict": {
+     "ranking_8_of_10": {
+      "value": 0.467,
+      "pass": false
+     },
+     "crowded_within_3s": {
+      "value": 7.6,
+      "pass": false
+     },
+     "no_flicker_in_hold": {
+      "value": 4,
+      "pass": false
+     }
+    },
+    "estimator": "detector",
+    "calibration": {
+     "frames_used": "calm phase only (samples with t < 10 s: 34)",
+     "scale_people_per_detection": {
+      "front": 7616.0,
+      "back": 5.358647594278284
+     }
+    }
+   },
+   "headblob": {
+    "n_samples": 150,
+    "samples_per_s": 3.33,
+    "detection_share_by_phase": {
+     "front": {
+      "calm": 0.0,
+      "surge": 0.0,
+      "hold": 0.0,
+      "dispersal": 0.0
+     },
+     "back": {
+      "calm": 0.0,
+      "surge": 0.0,
+      "hold": 0.0,
+      "dispersal": 0.0
+     }
+    },
+    "raw_measure_mean_by_phase": {
+     "front": {
+      "calm": 0.0,
+      "surge": 0.0,
+      "hold": 0.0,
+      "dispersal": 0.0
+     },
+     "back": {
+      "calm": 0.0,
+      "surge": 0.0,
+      "hold": 0.0,
+      "dispersal": 0.0
+     }
+    },
+    "spearman_raw_vs_true": {
+     "front": null,
+     "back": null,
+     "both_zones_pooled": null
+    },
+    "spearman_estimate_vs_true": {
+     "front": null,
+     "back": null
+    },
+    "mape_pct": {
+     "front": {
+      "calm": 0.0,
+      "surge": 26.3,
+      "hold": 59.8,
+      "dispersal": 53.8
+     },
+     "back": {
+      "calm": 0.0,
+      "surge": 23.7,
+      "hold": 122.3,
+      "dispersal": 124.2
+     }
+    },
+    "bias_pct": {
+     "front": {
+      "calm": 0.0,
+      "surge": -30.9,
+      "hold": -59.8,
+      "dispersal": -54.2
+     },
+     "back": {
+      "calm": 0.0,
+      "surge": 19.8,
+      "hold": 122.1,
+      "dispersal": 124.2
+     }
+    },
+    "mape_pct_all": {
+     "front": 37.5,
+     "back": 73.3
+    },
+    "ranking_share_correct": {
+     "smoothed_estimate": {
+      "all": 0.407,
+      "calm": 1.0,
+      "surge": 0.818,
+      "hold": 0.0,
+      "dispersal": 0.0
+     },
+     "raw_measure_scaled": 0.407
+    },
+    "truth_front_fuller_share": {
+     "calm": 0.0,
+     "surge": 0.182,
+     "hold": 1.0,
+     "dispersal": 1.0
+    },
+    "crowded": {
+     "line_people": 476.0,
+     "truth_cross_s": 19.4,
+     "estimate_cross_s": null,
+     "lag_s": null,
+     "hold_crossings_of_line": 0,
+     "hold_share_above_line": 0.0,
+     "estimate_max_in_hold": 224.0
+    },
+    "dispersal_front": {
+     "true_before": 560.0,
+     "true_after": 436.6,
+     "est_before": 224.0,
+     "est_after": 224.0,
+     "true_drop": 123.4,
+     "est_drop": 0.0
+    },
+    "updates_per_s": 4.66,
+    "seconds_per_update": 0.215,
+    "verdict": {
+     "ranking_8_of_10": {
+      "value": 0.407,
+      "pass": false
+     },
+     "crowded_within_3s": {
+      "value": null,
+      "pass": false
+     },
+     "no_flicker_in_hold": {
+      "value": "0 crossings but never crowded",
+      "pass": false
+     }
+    },
+    "estimator": "headblob",
+    "calibration": {
+     "labelled_frames": [
+      {
+       "t_s": 5.1,
+       "true": {
+        "front": 224.0,
+        "back": 606.0
+       }
+      },
+      {
+       "t_s": 15.0,
+       "true": {
+        "front": 308.0,
+        "back": 523.0
+       }
+      },
+      {
+       "t_s": 27.0,
+       "true": {
+        "front": 560.0,
+        "back": 270.0
+       }
+      },
+      {
+       "t_s": 42.9,
+       "true": {
+        "front": 438.0,
+        "back": 270.0
+       }
+      }
+     ],
+     "note": "piecewise-linear map blobs -> people per zone through these 4 labelled frames of the same run, no empty frame"
+    }
+   }
+  }
+ },
+ "w_rain": {
+  "run": "w_rain",
+  "frame_size": [
+   1920,
+   1080
+  ],
+  "scenario": {
+   "front": 224,
+   "back": 606,
+   "total": 1294,
+   "weather": "rain",
+   "camPreset": "mast",
+   "energy": 0.5,
+   "clump": 0.6,
+   "rush": 1.6,
+   "transferTime": 2
+  },
+  "packed_true_front": 560.0,
+  "estimators": {
+   "detector": {
+    "n_samples": 150,
+    "samples_per_s": 3.33,
+    "detection_share_by_phase": {
+     "front": {
+      "calm": 0.002,
+      "surge": 0.0026,
+      "hold": 0.022,
+      "dispersal": 0.0227
+     },
+     "back": {
+      "calm": 0.2766,
+      "surge": 0.3253,
+      "hold": 0.5161,
+      "dispersal": 0.5081
+     }
+    },
+    "raw_measure_mean_by_phase": {
+     "front": {
+      "calm": 0.44,
+      "surge": 0.85,
+      "hold": 12.28,
+      "dispersal": 11.12
+     },
+     "back": {
+      "calm": 167.65,
+      "surge": 164.64,
+      "hold": 140.82,
+      "dispersal": 137.33
+     }
+    },
+    "spearman_raw_vs_true": {
+     "front": 0.8458139946803762,
+     "back": 0.8398621106169942,
+     "both_zones_pooled": 0.4774061320035037
+    },
+    "spearman_estimate_vs_true": {
+     "front": 0.855786122933732,
+     "back": 0.8589296495846248
+    },
+    "mape_pct": {
+     "front": {
+      "calm": 109.4,
+      "surge": 84.6,
+      "hold": 942.6,
+      "dispersal": 1082.8
+     },
+     "back": {
+      "calm": 3.4,
+      "surge": 23.2,
+      "hold": 87.9,
+      "dispersal": 87.0
+     }
+    },
+    "bias_pct": {
+     "front": {
+      "calm": -20.0,
+      "surge": -24.1,
+      "hold": 946.2,
+      "dispersal": 1075.7
+     },
+     "back": {
+      "calm": 2.4,
+      "surge": 19.2,
+      "hold": 87.8,
+      "dispersal": 87.0
+     }
+    },
+    "mape_pct_all": {
+     "front": 595.8,
+     "back": 54.3
+    },
+    "ranking_share_correct": {
+     "smoothed_estimate": {
+      "all": 0.967,
+      "calm": 1.0,
+      "surge": 0.848,
+      "hold": 1.0,
+      "dispersal": 1.0
+     },
+     "raw_measure_scaled": 0.967
+    },
+    "truth_front_fuller_share": {
+     "calm": 0.0,
+     "surge": 0.182,
+     "hold": 1.0,
+     "dispersal": 1.0
+    },
+    "crowded": {
+     "line_people": 476.0,
+     "truth_cross_s": 19.4,
+     "estimate_cross_s": 11.1,
+     "lag_s": -8.3,
+     "hold_crossings_of_line": 0,
+     "hold_share_above_line": 1.0,
+     "estimate_max_in_hold": 7616.0
+    },
+    "dispersal_front": {
+     "true_before": 560.0,
+     "true_after": 436.6,
+     "est_before": 6600.5,
+     "est_after": 6262.0,
+     "true_drop": 123.4,
+     "est_drop": 338.5
+    },
+    "updates_per_s": 10.08,
+    "seconds_per_update": 0.099,
+    "verdict": {
+     "ranking_8_of_10": {
+      "value": 0.967,
+      "pass": true
+     },
+     "crowded_within_3s": {
+      "value": -8.3,
+      "pass": true
+     },
+     "no_flicker_in_hold": {
+      "value": 0,
+      "pass": true
+     }
+    },
+    "estimator": "detector",
+    "calibration": {
+     "frames_used": "calm phase only (samples with t < 10 s: 34)",
+     "scale_people_per_detection": {
+      "front": 507.73333333333335,
+      "back": 3.614736842105263
+     }
+    }
+   },
+   "headblob": {
+    "n_samples": 150,
+    "samples_per_s": 3.33,
+    "detection_share_by_phase": {
+     "front": {
+      "calm": 0.0213,
+      "surge": 0.014,
+      "hold": 0.0121,
+      "dispersal": 0.0129
+     },
+     "back": {
+      "calm": 0.1085,
+      "surge": 0.1089,
+      "hold": 0.1436,
+      "dispersal": 0.1349
+     }
+    },
+    "raw_measure_mean_by_phase": {
+     "front": {
+      "calm": 4.76,
+      "surge": 4.55,
+      "hold": 6.76,
+      "dispersal": 6.3
+     },
+     "back": {
+      "calm": 65.76,
+      "surge": 55.12,
+      "hold": 39.18,
+      "dispersal": 36.45
+     }
+    },
+    "spearman_raw_vs_true": {
+     "front": 0.47436455645881065,
+     "back": 0.7683531505403096,
+     "both_zones_pooled": 0.38618927298212735
+    },
+    "spearman_estimate_vs_true": {
+     "front": -0.6710890664458495,
+     "back": 0.7933213223080586
+    },
+    "mape_pct": {
+     "front": {
+      "calm": 23.4,
+      "surge": 20.1,
+      "hold": 58.7,
+      "dispersal": 48.8
+     },
+     "back": {
+      "calm": 9.8,
+      "surge": 7.0,
+      "hold": 9.8,
+      "dispersal": 0.1
+     }
+    },
+    "bias_pct": {
+     "front": {
+      "calm": 23.4,
+      "surge": -13.3,
+      "hold": -58.7,
+      "dispersal": -49.8
+     },
+     "back": {
+      "calm": -9.8,
+      "surge": -1.8,
+      "hold": 7.7,
+      "dispersal": -0.1
+     }
+    },
+    "mape_pct_all": {
+     "front": 40.1,
+     "back": 7.1
+    },
+    "ranking_share_correct": {
+     "smoothed_estimate": {
+      "all": 0.453,
+      "calm": 1.0,
+      "surge": 0.818,
+      "hold": 0.0,
+      "dispersal": 0.212
+     },
+     "raw_measure_scaled": 0.507
+    },
+    "truth_front_fuller_share": {
+     "calm": 0.0,
+     "surge": 0.182,
+     "hold": 1.0,
+     "dispersal": 1.0
+    },
+    "crowded": {
+     "line_people": 476.0,
+     "truth_cross_s": 19.4,
+     "estimate_cross_s": null,
+     "lag_s": null,
+     "hold_crossings_of_line": 0,
+     "hold_share_above_line": 0.0,
+     "estimate_max_in_hold": 266.0
+    },
+    "dispersal_front": {
+     "true_before": 560.0,
+     "true_after": 436.6,
+     "est_before": 224.0,
+     "est_after": 298.7,
+     "true_drop": 123.4,
+     "est_drop": -74.7
+    },
+    "updates_per_s": 4.67,
+    "seconds_per_update": 0.214,
+    "verdict": {
+     "ranking_8_of_10": {
+      "value": 0.453,
+      "pass": false
+     },
+     "crowded_within_3s": {
+      "value": null,
+      "pass": false
+     },
+     "no_flicker_in_hold": {
+      "value": "0 crossings but never crowded",
+      "pass": false
+     }
+    },
+    "estimator": "headblob",
+    "calibration": {
+     "labelled_frames": [
+      {
+       "t_s": 5.1,
+       "true": {
+        "front": 224.0,
+        "back": 606.0
+       }
+      },
+      {
+       "t_s": 15.0,
+       "true": {
+        "front": 308.0,
+        "back": 523.0
+       }
+      },
+      {
+       "t_s": 27.0,
+       "true": {
+        "front": 560.0,
+        "back": 270.0
+       }
+      },
+      {
+       "t_s": 42.9,
+       "true": {
+        "front": 438.0,
+        "back": 270.0
+       }
+      }
+     ],
+     "note": "piecewise-linear map blobs -> people per zone through these 4 labelled frames of the same run, no empty frame"
+    }
+   }
+  }
+ },
+ "w_dusk": {
+  "run": "w_dusk",
+  "frame_size": [
+   1920,
+   1080
+  ],
+  "scenario": {
+   "front": 224,
+   "back": 606,
+   "total": 1294,
+   "weather": "dusk",
+   "camPreset": "mast",
+   "energy": 0.5,
+   "clump": 0.6,
+   "rush": 1.6,
+   "transferTime": 2
+  },
+  "packed_true_front": 560.0,
+  "estimators": {
+   "detector": {
+    "n_samples": 150,
+    "samples_per_s": 3.33,
+    "detection_share_by_phase": {
+     "front": {
+      "calm": 0.0084,
+      "surge": 0.0061,
+      "hold": 0.0288,
+      "dispersal": 0.0311
+     },
+     "back": {
+      "calm": 0.3223,
+      "surge": 0.3608,
+      "hold": 0.564,
+      "dispersal": 0.5603
+     }
+    },
+    "raw_measure_mean_by_phase": {
+     "front": {
+      "calm": 1.88,
+      "surge": 1.97,
+      "hold": 16.02,
+      "dispersal": 15.24
+     },
+     "back": {
+      "calm": 195.29,
+      "surge": 182.58,
+      "hold": 153.9,
+      "dispersal": 151.42
+     }
+    },
+    "spearman_raw_vs_true": {
+     "front": 0.8325234069532739,
+     "back": 0.8814826325993285,
+     "both_zones_pooled": 0.48834598230988485
+    },
+    "spearman_estimate_vs_true": {
+     "front": 0.7896373192582978,
+     "back": 0.9090408950260832
+    },
+    "mape_pct": {
+     "front": {
+      "calm": 28.3,
+      "surge": 64.1,
+      "hold": 228.8,
+      "dispersal": 300.7
+     },
+     "back": {
+      "calm": 2.5,
+      "surge": 18.4,
+      "hold": 76.9,
+      "dispersal": 68.2
+     }
+    },
+    "bias_pct": {
+     "front": {
+      "calm": 6.2,
+      "surge": -55.5,
+      "hold": 229.8,
+      "dispersal": 297.9
+     },
+     "back": {
+      "calm": 1.8,
+      "surge": 14.4,
+      "hold": 76.9,
+      "dispersal": 68.2
+     }
+    },
+    "mape_pct_all": {
+     "front": 163.0,
+     "back": 45.3
+    },
+    "ranking_share_correct": {
+     "smoothed_estimate": {
+      "all": 0.973,
+      "calm": 1.0,
+      "surge": 0.879,
+      "hold": 1.0,
+      "dispersal": 1.0
+     },
+     "raw_measure_scaled": 0.993
+    },
+    "truth_front_fuller_share": {
+     "calm": 0.0,
+     "surge": 0.182,
+     "hold": 1.0,
+     "dispersal": 1.0
+    },
+    "crowded": {
+     "line_people": 476.0,
+     "truth_cross_s": 19.4,
+     "estimate_cross_s": 19.5,
+     "lag_s": 0.1,
+     "hold_crossings_of_line": 0,
+     "hold_share_above_line": 1.0,
+     "estimate_max_in_hold": 2380.0
+    },
+    "dispersal_front": {
+     "true_before": 560.0,
+     "true_after": 436.6,
+     "est_before": 2213.4,
+     "est_after": 1824.7,
+     "true_drop": 123.4,
+     "est_drop": 388.7
+    },
+    "updates_per_s": 10.77,
+    "seconds_per_update": 0.093,
+    "verdict": {
+     "ranking_8_of_10": {
+      "value": 0.973,
+      "pass": true
+     },
+     "crowded_within_3s": {
+      "value": 0.1,
+      "pass": true
+     },
+     "no_flicker_in_hold": {
+      "value": 0,
+      "pass": true
+     }
+    },
+    "estimator": "detector",
+    "calibration": {
+     "frames_used": "calm phase only (samples with t < 10 s: 34)",
+     "scale_people_per_detection": {
+      "front": 119.0,
+      "back": 3.103012048192771
+     }
+    }
+   },
+   "headblob": {
+    "n_samples": 150,
+    "samples_per_s": 3.33,
+    "detection_share_by_phase": {
+     "front": {
+      "calm": 0.3441,
+      "surge": 0.3443,
+      "hold": 0.2665,
+      "dispersal": 0.2435
+     },
+     "back": {
+      "calm": 1.7557,
+      "surge": 1.6728,
+      "hold": 2.0518,
+      "dispersal": 2.0345
+     }
+    },
+    "raw_measure_mean_by_phase": {
+     "front": {
+      "calm": 77.09,
+      "surge": 111.67,
+      "hold": 148.46,
+      "dispersal": 119.18
+     },
+     "back": {
+      "calm": 1063.97,
+      "surge": 846.48,
+      "hold": 559.86,
+      "dispersal": 549.88
+     }
+    },
+    "spearman_raw_vs_true": {
+     "front": 0.8430909761753768,
+     "back": 0.8842581447847622,
+     "both_zones_pooled": 0.5086301361177317
+    },
+    "spearman_estimate_vs_true": {
+     "front": 0.89832735456065,
+     "back": 0.960189664056069
+    },
+    "mape_pct": {
+     "front": {
+      "calm": 18.9,
+      "surge": 22.1,
+      "hold": 10.9,
+      "dispersal": 13.5
+     },
+     "back": {
+      "calm": 1.0,
+      "surge": 3.9,
+      "hold": 4.2,
+      "dispersal": 4.3
+     }
+    },
+    "bias_pct": {
+     "front": {
+      "calm": 18.6,
+      "surge": 18.1,
+      "hold": 6.5,
+      "dispersal": -8.4
+     },
+     "back": {
+      "calm": 1.0,
+      "surge": 1.8,
+      "hold": 3.6,
+      "dispersal": 4.3
+     }
+    },
+    "mape_pct_all": {
+     "front": 15.7,
+     "back": 3.4
+    },
+    "ranking_share_correct": {
+     "smoothed_estimate": {
+      "all": 0.973,
+      "calm": 1.0,
+      "surge": 0.879,
+      "hold": 1.0,
+      "dispersal": 1.0
+     },
+     "raw_measure_scaled": 0.96
+    },
+    "truth_front_fuller_share": {
+     "calm": 0.0,
+     "surge": 0.182,
+     "hold": 1.0,
+     "dispersal": 1.0
+    },
+    "crowded": {
+     "line_people": 476.0,
+     "truth_cross_s": 19.4,
+     "estimate_cross_s": 17.1,
+     "lag_s": -2.3,
+     "hold_crossings_of_line": 1,
+     "hold_share_above_line": 0.98,
+     "estimate_max_in_hold": 783.0
+    },
+    "dispersal_front": {
+     "true_before": 560.0,
+     "true_after": 436.6,
+     "est_before": 630.0,
+     "est_after": 397.0,
+     "true_drop": 123.4,
+     "est_drop": 233.0
+    },
+    "updates_per_s": 4.34,
+    "seconds_per_update": 0.23,
+    "verdict": {
+     "ranking_8_of_10": {
+      "value": 0.973,
+      "pass": true
+     },
+     "crowded_within_3s": {
+      "value": -2.3,
+      "pass": true
+     },
+     "no_flicker_in_hold": {
+      "value": 1,
+      "pass": false
+     }
+    },
+    "estimator": "headblob",
+    "calibration": {
+     "labelled_frames": [
+      {
+       "t_s": 5.1,
+       "true": {
+        "front": 224.0,
+        "back": 606.0
+       }
+      },
+      {
+       "t_s": 15.0,
+       "true": {
+        "front": 308.0,
+        "back": 523.0
+       }
+      },
+      {
+       "t_s": 27.0,
+       "true": {
+        "front": 560.0,
+        "back": 270.0
+       }
+      },
+      {
+       "t_s": 42.9,
+       "true": {
+        "front": 438.0,
+        "back": 270.0
+       }
+      }
+     ],
+     "note": "piecewise-linear map blobs -> people per zone through these 4 labelled frames of the same run, no empty frame"
+    }
+   }
+  }
+ },
+ "w_night": {
+  "run": "w_night",
+  "frame_size": [
+   1920,
+   1080
+  ],
+  "scenario": {
+   "front": 224,
+   "back": 606,
+   "total": 1294,
+   "weather": "night",
+   "camPreset": "mast",
+   "energy": 0.5,
+   "clump": 0.6,
+   "rush": 1.6,
+   "transferTime": 2
+  },
+  "packed_true_front": 560.0,
+  "estimators": {
+   "detector": {
+    "n_samples": 150,
+    "samples_per_s": 3.33,
+    "detection_share_by_phase": {
+     "front": {
+      "calm": 0.0077,
+      "surge": 0.0054,
+      "hold": 0.0286,
+      "dispersal": 0.032
+     },
+     "back": {
+      "calm": 0.2946,
+      "surge": 0.3328,
+      "hold": 0.5074,
+      "dispersal": 0.5131
+     }
+    },
+    "raw_measure_mean_by_phase": {
+     "front": {
+      "calm": 1.74,
+      "surge": 1.76,
+      "hold": 15.92,
+      "dispersal": 15.67
+     },
+     "back": {
+      "calm": 178.53,
+      "surge": 168.42,
+      "hold": 138.46,
+      "dispersal": 138.67
+     }
+    },
+    "spearman_raw_vs_true": {
+     "front": 0.8193374219203937,
+     "back": 0.8757241188306122,
+     "both_zones_pooled": 0.48498545189883197
+    },
+    "spearman_estimate_vs_true": {
+     "front": 0.7780749010020388,
+     "back": 0.860788990843747
+    },
+    "mape_pct": {
+     "front": {
+      "calm": 22.4,
+      "surge": 45.1,
+      "hold": 247.0,
+      "dispersal": 338.4
+     },
+     "back": {
+      "calm": 2.7,
+      "surge": 18.3,
+      "hold": 75.6,
+      "dispersal": 74.4
+     }
+    },
+    "bias_pct": {
+     "front": {
+      "calm": -0.0,
+      "surge": -44.5,
+      "hold": 248.0,
+      "dispersal": 337.2
+     },
+     "back": {
+      "calm": -0.0,
+      "surge": 15.4,
+      "hold": 75.5,
+      "dispersal": 74.3
+     }
+    },
+    "mape_pct_all": {
+     "front": 171.8,
+     "back": 46.2
+    },
+    "ranking_share_correct": {
+     "smoothed_estimate": {
+      "all": 0.967,
+      "calm": 1.0,
+      "surge": 0.848,
+      "hold": 1.0,
+      "dispersal": 1.0
+     },
+     "raw_measure_scaled": 0.987
+    },
+    "truth_front_fuller_share": {
+     "calm": 0.0,
+     "surge": 0.182,
+     "hold": 1.0,
+     "dispersal": 1.0
+    },
+    "crowded": {
+     "line_people": 476.0,
+     "truth_cross_s": 19.4,
+     "estimate_cross_s": 19.8,
+     "lag_s": 0.4,
+     "hold_crossings_of_line": 0,
+     "hold_share_above_line": 1.0,
+     "estimate_max_in_hold": 2452.6
+    },
+    "dispersal_front": {
+     "true_before": 560.0,
+     "true_after": 436.6,
+     "est_before": 2452.6,
+     "est_after": 1965.0,
+     "true_drop": 123.4,
+     "est_drop": 487.6
+    },
+    "updates_per_s": 10.87,
+    "seconds_per_update": 0.092,
+    "verdict": {
+     "ranking_8_of_10": {
+      "value": 0.967,
+      "pass": true
+     },
+     "crowded_within_3s": {
+      "value": 0.4,
+      "pass": true
+     },
+     "no_flicker_in_hold": {
+      "value": 0,
+      "pass": true
+     }
+    },
+    "estimator": "detector",
+    "calibration": {
+     "frames_used": "calm phase only (samples with t < 10 s: 34)",
+     "scale_people_per_detection": {
+      "front": 129.08474576271186,
+      "back": 3.3943986820428336
+     }
+    }
+   },
+   "headblob": {
+    "n_samples": 150,
+    "samples_per_s": 3.33,
+    "detection_share_by_phase": {
+     "front": {
+      "calm": 0.8435,
+      "surge": 0.5915,
+      "hold": 0.396,
+      "dispersal": 0.5392
+     },
+     "back": {
+      "calm": 2.9437,
+      "surge": 2.7439,
+      "hold": 3.5818,
+      "dispersal": 3.8991
+     }
+    },
+    "raw_measure_mean_by_phase": {
+     "front": {
+      "calm": 188.94,
+      "surge": 191.82,
+      "hold": 220.62,
+      "dispersal": 263.88
+     },
+     "back": {
+      "calm": 1783.88,
+      "surge": 1388.52,
+      "hold": 977.34,
+      "dispersal": 1053.82
+     }
+    },
+    "spearman_raw_vs_true": {
+     "front": 0.31071279682210584,
+     "back": 0.825839285488487,
+     "both_zones_pooled": 0.36464038051052633
+    },
+    "spearman_estimate_vs_true": {
+     "front": 0.31162698594904253,
+     "back": 0.9094628937798409
+    },
+    "mape_pct": {
+     "front": {
+      "calm": 77.5,
+      "surge": 97.0,
+      "hold": 42.2,
+      "dispersal": 103.1
+     },
+     "back": {
+      "calm": 4.4,
+      "surge": 10.9,
+      "hold": 0.9,
+      "dispersal": 0.1
+     }
+    },
+    "bias_pct": {
+     "front": {
+      "calm": 45.0,
+      "surge": 39.2,
+      "hold": -7.7,
+      "dispersal": 93.0
+     },
+     "back": {
+      "calm": -3.3,
+      "surge": -5.7,
+      "hold": -1.0,
+      "dispersal": -0.1
+     }
+    },
+    "mape_pct_all": {
+     "front": 75.7,
+     "back": 3.7
+    },
+    "ranking_share_correct": {
+     "smoothed_estimate": {
+      "all": 0.787,
+      "calm": 0.853,
+      "surge": 0.455,
+      "hold": 0.86,
+      "dispersal": 0.939
+     },
+     "raw_measure_scaled": 0.747
+    },
+    "truth_front_fuller_share": {
+     "calm": 0.0,
+     "surge": 0.182,
+     "hold": 1.0,
+     "dispersal": 1.0
+    },
+    "crowded": {
+     "line_people": 476.0,
+     "truth_cross_s": 19.4,
+     "estimate_cross_s": 16.5,
+     "lag_s": -2.9,
+     "hold_crossings_of_line": 1,
+     "hold_share_above_line": 0.48,
+     "estimate_max_in_hold": 997.0
+    },
+    "dispersal_front": {
+     "true_before": 560.0,
+     "true_after": 436.6,
+     "est_before": 845.2,
+     "est_after": 484.1,
+     "true_drop": 123.4,
+     "est_drop": 361.1
+    },
+    "updates_per_s": 3.91,
+    "seconds_per_update": 0.256,
+    "verdict": {
+     "ranking_8_of_10": {
+      "value": 0.787,
+      "pass": false
+     },
+     "crowded_within_3s": {
+      "value": -2.9,
+      "pass": true
+     },
+     "no_flicker_in_hold": {
+      "value": 1,
+      "pass": false
+     }
+    },
+    "estimator": "headblob",
+    "calibration": {
+     "labelled_frames": [
+      {
+       "t_s": 5.1,
+       "true": {
+        "front": 224.0,
+        "back": 606.0
+       }
+      },
+      {
+       "t_s": 15.0,
+       "true": {
+        "front": 308.0,
+        "back": 523.0
+       }
+      },
+      {
+       "t_s": 27.0,
+       "true": {
+        "front": 560.0,
+        "back": 270.0
+       }
+      },
+      {
+       "t_s": 42.9,
+       "true": {
+        "front": 438.0,
+        "back": 270.0
+       }
+      }
+     ],
+     "note": "piecewise-linear map blobs -> people per zone through these 4 labelled frames of the same run, no empty frame"
+    }
+   }
+  }
+ },
+ "c_low": {
+  "run": "c_low",
+  "frame_size": [
+   1920,
+   1080
+  ],
+  "scenario": {
+   "front": 224,
+   "back": 606,
+   "total": 1294,
+   "weather": "clear",
+   "camPreset": "low",
+   "energy": 0.5,
+   "clump": 0.6,
+   "rush": 1.6,
+   "transferTime": 2
+  },
+  "packed_true_front": 560.0,
+  "estimators": {
+   "detector": {
+    "n_samples": 150,
+    "samples_per_s": 3.33,
+    "detection_share_by_phase": {
+     "front": {
+      "calm": 0.0,
+      "surge": 0.0014,
+      "hold": 0.014,
+      "dispersal": 0.0153
+     },
+     "back": {
+      "calm": 0.1708,
+      "surge": 0.2378,
+      "hold": 0.4432,
+      "dispersal": 0.4455
+     }
+    },
+    "raw_measure_mean_by_phase": {
+     "front": {
+      "calm": 0.0,
+      "surge": 0.45,
+      "hold": 7.78,
+      "dispersal": 7.48
+     },
+     "back": {
+      "calm": 103.53,
+      "surge": 120.33,
+      "hold": 120.94,
+      "dispersal": 120.39
+     }
+    },
+    "spearman_raw_vs_true": {
+     "front": 0.8506285365007661,
+     "back": -0.5129107746445142,
+     "both_zones_pooled": 0.11936863759878652
+    },
+    "spearman_estimate_vs_true": {
+     "front": 0.8871804641489671,
+     "back": -0.5931984577324942
+    },
+    "mape_pct": {
+     "front": {
+      "calm": 100.0,
+      "surge": 271.4,
+      "hold": 10314.9,
+      "dispersal": 10921.8
+     },
+     "back": {
+      "calm": 3.9,
+      "surge": 43.5,
+      "hold": 159.2,
+      "dispersal": 162.5
+     }
+    },
+    "bias_pct": {
+     "front": {
+      "calm": -100.0,
+      "surge": 184.7,
+      "hold": 10343.7,
+      "dispersal": 10934.3
+     },
+     "back": {
+      "calm": 1.0,
+      "surge": 36.5,
+      "hold": 159.0,
+      "dispersal": 162.5
+     }
+    },
+    "mape_pct_all": {
+     "front": 5923.5,
+     "back": 99.3
+    },
+    "ranking_share_correct": {
+     "smoothed_estimate": {
+      "all": 0.98,
+      "calm": 1.0,
+      "surge": 0.909,
+      "hold": 1.0,
+      "dispersal": 1.0
+     },
+     "raw_measure_scaled": 1.0
+    },
+    "truth_front_fuller_share": {
+     "calm": 0.0,
+     "surge": 0.182,
+     "hold": 1.0,
+     "dispersal": 1.0
+    },
+    "crowded": {
+     "line_people": 476.0,
+     "truth_cross_s": 19.4,
+     "estimate_cross_s": 19.2,
+     "lag_s": -0.2,
+     "hold_crossings_of_line": 0,
+     "hold_share_above_line": 1.0,
+     "estimate_max_in_hold": 76160.0
+    },
+    "dispersal_front": {
+     "true_before": 560.0,
+     "true_after": 436.6,
+     "est_before": 51788.8,
+     "est_after": 45696.0,
+     "true_drop": 123.4,
+     "est_drop": 6092.8
+    },
+    "updates_per_s": 9.98,
+    "seconds_per_update": 0.1,
+    "verdict": {
+     "ranking_8_of_10": {
+      "value": 0.98,
+      "pass": true
+     },
+     "crowded_within_3s": {
+      "value": -0.2,
+      "pass": true
+     },
+     "no_flicker_in_hold": {
+      "value": 0,
+      "pass": true
+     }
+    },
+    "estimator": "detector",
+    "calibration": {
+     "frames_used": "calm phase only (samples with t < 10 s: 34)",
+     "scale_people_per_detection": {
+      "front": 7616.0,
+      "back": 5.853409090909091
+     }
+    }
+   },
+   "headblob": {
+    "n_samples": 150,
+    "samples_per_s": 3.33,
+    "detection_share_by_phase": {
+     "front": {
+      "calm": 0.0156,
+      "surge": 0.0108,
+      "hold": 0.0099,
+      "dispersal": 0.0107
+     },
+     "back": {
+      "calm": 0.27,
+      "surge": 0.2991,
+      "hold": 0.4855,
+      "dispersal": 0.5177
+     }
+    },
+    "raw_measure_mean_by_phase": {
+     "front": {
+      "calm": 3.5,
+      "surge": 3.52,
+      "hold": 5.52,
+      "dispersal": 5.24
+     },
+     "back": {
+      "calm": 163.65,
+      "surge": 151.36,
+      "hold": 132.46,
+      "dispersal": 139.91
+     }
+    },
+    "spearman_raw_vs_true": {
+     "front": 0.5424501577218445,
+     "back": 0.7430832823352308,
+     "both_zones_pooled": 0.3948356509853427
+    },
+    "spearman_estimate_vs_true": {
+     "front": 0.7064569939220617,
+     "back": 0.874958430285845
+    },
+    "mape_pct": {
+     "front": {
+      "calm": 52.9,
+      "surge": 46.1,
+      "hold": 22.5,
+      "dispersal": 39.9
+     },
+     "back": {
+      "calm": 5.5,
+      "surge": 16.4,
+      "hold": 0.9,
+      "dispersal": 5.1
+     }
+    },
+    "bias_pct": {
+     "front": {
+      "calm": 17.6,
+      "surge": -18.4,
+      "hold": 7.8,
+      "dispersal": 34.2
+     },
+     "back": {
+      "calm": 2.6,
+      "surge": 2.4,
+      "hold": -1.0,
+      "dispersal": 5.1
+     }
+    },
+    "mape_pct_all": {
+     "front": 38.4,
+     "back": 6.3
+    },
+    "ranking_share_correct": {
+     "smoothed_estimate": {
+      "all": 0.953,
+      "calm": 1.0,
+      "surge": 0.848,
+      "hold": 0.98,
+      "dispersal": 0.97
+     },
+     "raw_measure_scaled": 0.82
+    },
+    "truth_front_fuller_share": {
+     "calm": 0.0,
+     "surge": 0.182,
+     "hold": 1.0,
+     "dispersal": 1.0
+    },
+    "crowded": {
+     "line_people": 476.0,
+     "truth_cross_s": 19.4,
+     "estimate_cross_s": 21.6,
+     "lag_s": 2.2,
+     "hold_crossings_of_line": 5,
+     "hold_share_above_line": 0.76,
+     "estimate_max_in_hold": 896.0
+    },
+    "dispersal_front": {
+     "true_before": 560.0,
+     "true_after": 436.6,
+     "est_before": 711.2,
+     "est_after": 373.3,
+     "true_drop": 123.4,
+     "est_drop": 337.9
+    },
+    "updates_per_s": 4.19,
+    "seconds_per_update": 0.239,
+    "verdict": {
+     "ranking_8_of_10": {
+      "value": 0.953,
+      "pass": true
+     },
+     "crowded_within_3s": {
+      "value": 2.2,
+      "pass": true
+     },
+     "no_flicker_in_hold": {
+      "value": 5,
+      "pass": false
+     }
+    },
+    "estimator": "headblob",
+    "calibration": {
+     "labelled_frames": [
+      {
+       "t_s": 5.1,
+       "true": {
+        "front": 224.0,
+        "back": 606.0
+       }
+      },
+      {
+       "t_s": 15.0,
+       "true": {
+        "front": 308.0,
+        "back": 523.0
+       }
+      },
+      {
+       "t_s": 27.0,
+       "true": {
+        "front": 560.0,
+        "back": 270.0
+       }
+      },
+      {
+       "t_s": 42.9,
+       "true": {
+        "front": 438.0,
+        "back": 270.0
+       }
+      }
+     ],
+     "note": "piecewise-linear map blobs -> people per zone through these 4 labelled frames of the same run, no empty frame"
+    }
+   }
+  }
+ },
+ "c_drone": {
+  "run": "c_drone",
+  "frame_size": [
+   1920,
+   1080
+  ],
+  "scenario": {
+   "front": 224,
+   "back": 606,
+   "total": 1294,
+   "weather": "clear",
+   "camPreset": "drone",
+   "energy": 0.5,
+   "clump": 0.6,
+   "rush": 1.6,
+   "transferTime": 2
+  },
+  "packed_true_front": 560.0,
+  "estimators": {
+   "detector": {
+    "n_samples": 150,
+    "samples_per_s": 3.33,
+    "detection_share_by_phase": {
+     "front": {
+      "calm": 0.0041,
+      "surge": 0.0058,
+      "hold": 0.0174,
+      "dispersal": 0.0201
+     },
+     "back": {
+      "calm": 0.0864,
+      "surge": 0.1515,
+      "hold": 0.2958,
+      "dispersal": 0.2648
+     }
+    },
+    "raw_measure_mean_by_phase": {
+     "front": {
+      "calm": 0.91,
+      "surge": 1.88,
+      "hold": 9.68,
+      "dispersal": 9.82
+     },
+     "back": {
+      "calm": 52.38,
+      "surge": 76.67,
+      "hold": 80.7,
+      "dispersal": 71.58
+     }
+    },
+    "spearman_raw_vs_true": {
+     "front": 0.7996302315088305,
+     "back": -0.5821050252109133,
+     "both_zones_pooled": 0.11069073904721005
+    },
+    "spearman_estimate_vs_true": {
+     "front": 0.770716943736032,
+     "back": -0.6959138177526719
+    },
+    "mape_pct": {
+     "front": {
+      "calm": 17.6,
+      "surge": 77.3,
+      "hold": 301.6,
+      "dispersal": 412.5
+     },
+     "back": {
+      "calm": 10.8,
+      "surge": 85.5,
+      "hold": 251.7,
+      "dispersal": 210.8
+     }
+    },
+    "bias_pct": {
+     "front": {
+      "calm": 0.0,
+      "surge": -5.9,
+      "hold": 302.2,
+      "dispersal": 408.1
+     },
+     "back": {
+      "calm": -3.8,
+      "surge": 75.0,
+      "hold": 251.1,
+      "dispersal": 210.8
+     }
+    },
+    "mape_pct_all": {
+     "front": 212.3,
+     "back": 151.5
+    },
+    "ranking_share_correct": {
+     "smoothed_estimate": {
+      "all": 0.98,
+      "calm": 1.0,
+      "surge": 0.909,
+      "hold": 1.0,
+      "dispersal": 1.0
+     },
+     "raw_measure_scaled": 0.967
+    },
+    "truth_front_fuller_share": {
+     "calm": 0.0,
+     "surge": 0.182,
+     "hold": 1.0,
+     "dispersal": 1.0
+    },
+    "crowded": {
+     "line_people": 476.0,
+     "truth_cross_s": 19.4,
+     "estimate_cross_s": 16.8,
+     "lag_s": -2.6,
+     "hold_crossings_of_line": 0,
+     "hold_share_above_line": 1.0,
+     "estimate_max_in_hold": 2702.5
+    },
+    "dispersal_front": {
+     "true_before": 560.0,
+     "true_after": 436.6,
+     "est_before": 2162.0,
+     "est_after": 2456.8,
+     "true_drop": 123.4,
+     "est_drop": -294.8
+    },
+    "updates_per_s": 10.15,
+    "seconds_per_update": 0.099,
+    "verdict": {
+     "ranking_8_of_10": {
+      "value": 0.98,
+      "pass": true
+     },
+     "crowded_within_3s": {
+      "value": -2.6,
+      "pass": true
+     },
+     "no_flicker_in_hold": {
+      "value": 0,
+      "pass": true
+     }
+    },
+    "estimator": "detector",
+    "calibration": {
+     "frames_used": "calm phase only (samples with t < 10 s: 34)",
+     "scale_people_per_detection": {
+      "front": 245.67741935483872,
+      "back": 11.568781583380124
+     }
+    }
+   },
+   "headblob": {
+    "n_samples": 150,
+    "samples_per_s": 3.33,
+    "detection_share_by_phase": {
+     "front": {
+      "calm": 0.0163,
+      "surge": 0.0135,
+      "hold": 0.01,
+      "dispersal": 0.0093
+     },
+     "back": {
+      "calm": 0.03,
+      "surge": 0.0314,
+      "hold": 0.0402,
+      "dispersal": 0.0383
+     }
+    },
+    "raw_measure_mean_by_phase": {
+     "front": {
+      "calm": 3.65,
+      "surge": 4.39,
+      "hold": 5.58,
+      "dispersal": 4.55
+     },
+     "back": {
+      "calm": 18.18,
+      "surge": 15.91,
+      "hold": 10.98,
+      "dispersal": 10.36
+     }
+    },
+    "spearman_raw_vs_true": {
+     "front": 0.5189670240191787,
+     "back": 0.7846499832251762,
+     "both_zones_pooled": 0.40132204999651305
+    },
+    "spearman_estimate_vs_true": {
+     "front": -0.22796785673652653,
+     "back": 0.8341159525441169
+    },
+    "mape_pct": {
+     "front": {
+      "calm": 33.1,
+      "surge": 26.3,
+      "hold": 59.8,
+      "dispersal": 45.0
+     },
+     "back": {
+      "calm": 19.4,
+      "surge": 27.5,
+      "hold": 5.1,
+      "dispersal": 0.1
+     }
+    },
+    "bias_pct": {
+     "front": {
+      "calm": 33.1,
+      "surge": -30.9,
+      "hold": -59.8,
+      "dispersal": -29.3
+     },
+     "back": {
+      "calm": 14.0,
+      "surge": 19.8,
+      "hold": 3.1,
+      "dispersal": -0.1
+     }
+    },
+    "mape_pct_all": {
+     "front": 43.1,
+     "back": 12.2
+    },
+    "ranking_share_correct": {
+     "smoothed_estimate": {
+      "all": 0.467,
+      "calm": 0.912,
+      "surge": 0.818,
+      "hold": 0.0,
+      "dispersal": 0.364
+     },
+     "raw_measure_scaled": 0.48
+    },
+    "truth_front_fuller_share": {
+     "calm": 0.0,
+     "surge": 0.182,
+     "hold": 1.0,
+     "dispersal": 1.0
+    },
+    "crowded": {
+     "line_people": 476.0,
+     "truth_cross_s": 19.4,
+     "estimate_cross_s": 40.5,
+     "lag_s": 21.1,
+     "hold_crossings_of_line": 0,
+     "hold_share_above_line": 0.0,
+     "estimate_max_in_hold": 224.0
+    },
+    "dispersal_front": {
+     "true_before": 560.0,
+     "true_after": 436.6,
+     "est_before": 224.0,
+     "est_after": 448.0,
+     "true_drop": 123.4,
+     "est_drop": -224.0
+    },
+    "updates_per_s": 6.35,
+    "seconds_per_update": 0.158,
+    "verdict": {
+     "ranking_8_of_10": {
+      "value": 0.467,
+      "pass": false
+     },
+     "crowded_within_3s": {
+      "value": 21.1,
+      "pass": false
+     },
+     "no_flicker_in_hold": {
+      "value": "0 crossings but never crowded",
+      "pass": false
+     }
+    },
+    "estimator": "headblob",
+    "calibration": {
+     "labelled_frames": [
+      {
+       "t_s": 5.1,
+       "true": {
+        "front": 224.0,
+        "back": 606.0
+       }
+      },
+      {
+       "t_s": 15.0,
+       "true": {
+        "front": 308.0,
+        "back": 523.0
+       }
+      },
+      {
+       "t_s": 27.0,
+       "true": {
+        "front": 560.0,
+        "back": 270.0
+       }
+      },
+      {
+       "t_s": 42.9,
+       "true": {
+        "front": 438.0,
+        "back": 270.0
+       }
+      }
+     ],
+     "note": "piecewise-linear map blobs -> people per zone through these 4 labelled frames of the same run, no empty frame"
+    }
+   }
+  }
+ },
+ "d_1.5": {
+  "run": "d_1.5",
+  "frame_size": [
+   1920,
+   1080
+  ],
+  "scenario": {
+   "front": 125,
+   "back": 606,
+   "total": 1046,
+   "weather": "clear",
+   "camPreset": "mast",
+   "energy": 0.5,
+   "clump": 0.6,
+   "rush": 1.6,
+   "transferTime": 2
+  },
+  "packed_true_front": 312.0,
+  "estimators": {
+   "detector": {
+    "n_samples": 150,
+    "samples_per_s": 3.33,
+    "detection_share_by_phase": {
+     "front": {
+      "calm": 0.0306,
+      "surge": 0.0212,
+      "hold": 0.0218,
+      "dispersal": 0.0305
+     },
+     "back": {
+      "calm": 0.2659,
+      "surge": 0.3222,
+      "hold": 0.4731,
+      "dispersal": 0.4755
+     }
+    },
+    "raw_measure_mean_by_phase": {
+     "front": {
+      "calm": 3.82,
+      "surge": 4.39,
+      "hold": 6.88,
+      "dispersal": 8.21
+     },
+     "back": {
+      "calm": 161.12,
+      "surge": 148.42,
+      "hold": 131.9,
+      "dispersal": 128.97
+     }
+    },
+    "spearman_raw_vs_true": {
+     "front": 0.5103499399742141,
+     "back": 0.7612503349932713,
+     "both_zones_pooled": 0.6313001031115633
+    },
+    "spearman_estimate_vs_true": {
+     "front": 0.4568743147514325,
+     "back": 0.7367399157296204
+    },
+    "mape_pct": {
+     "front": {
+      "calm": 23.1,
+      "surge": 39.9,
+      "hold": 30.2,
+      "dispersal": 21.6
+     },
+     "back": {
+      "calm": 2.2,
+      "surge": 30.8,
+      "hold": 77.4,
+      "dispersal": 82.7
+     }
+    },
+    "bias_pct": {
+     "front": {
+      "calm": 23.1,
+      "surge": -40.2,
+      "hold": -30.3,
+      "dispersal": -4.1
+     },
+     "back": {
+      "calm": -0.2,
+      "surge": 24.7,
+      "hold": 77.4,
+      "dispersal": 82.7
+     }
+    },
+    "mape_pct_all": {
+     "front": 28.8,
+     "back": 51.3
+    },
+    "ranking_share_correct": {
+     "smoothed_estimate": {
+      "all": 0.56,
+      "calm": 1.0,
+      "surge": 0.939,
+      "hold": 0.0,
+      "dispersal": 0.576
+     },
+     "raw_measure_scaled": 0.56
+    },
+    "truth_front_fuller_share": {
+     "calm": 0.0,
+     "surge": 0.061,
+     "hold": 1.0,
+     "dispersal": 0.424
+    },
+    "crowded": {
+     "line_people": 265.2,
+     "truth_cross_s": 17.4,
+     "estimate_cross_s": 30.3,
+     "lag_s": 12.9,
+     "hold_crossings_of_line": 2,
+     "hold_share_above_line": 0.08,
+     "estimate_max_in_hold": 294.2
+    },
+    "dispersal_front": {
+     "true_before": 312.5,
+     "true_after": 241.0,
+     "est_before": 209.2,
+     "est_after": 294.2,
+     "true_drop": 71.5,
+     "est_drop": -85.0
+    },
+    "updates_per_s": 10.25,
+    "seconds_per_update": 0.098,
+    "verdict": {
+     "ranking_8_of_10": {
+      "value": 0.56,
+      "pass": false
+     },
+     "crowded_within_3s": {
+      "value": 12.9,
+      "pass": false
+     },
+     "no_flicker_in_hold": {
+      "value": 2,
+      "pass": false
+     }
+    },
+    "estimator": "detector",
+    "calibration": {
+     "frames_used": "calm phase only (samples with t < 10 s: 34)",
+     "scale_people_per_detection": {
+      "front": 32.69230769230769,
+      "back": 3.761226725082147
+     }
+    }
+   },
+   "headblob": {
+    "n_samples": 150,
+    "samples_per_s": 3.33,
+    "detection_share_by_phase": {
+     "front": {
+      "calm": 0.0595,
+      "surge": 0.0725,
+      "hold": 0.0606,
+      "dispersal": 0.0612
+     },
+     "back": {
+      "calm": 0.3664,
+      "surge": 0.4261,
+      "hold": 0.5061,
+      "dispersal": 0.5112
+     }
+    },
+    "raw_measure_mean_by_phase": {
+     "front": {
+      "calm": 7.44,
+      "surge": 15.0,
+      "hold": 19.1,
+      "dispersal": 16.52
+     },
+     "back": {
+      "calm": 222.03,
+      "surge": 196.27,
+      "hold": 141.12,
+      "dispersal": 138.64
+     }
+    },
+    "spearman_raw_vs_true": {
+     "front": 0.8305545939800597,
+     "back": 0.864516113712584,
+     "both_zones_pooled": 0.7304483846619643
+    },
+    "spearman_estimate_vs_true": {
+     "front": 0.8865104439840934,
+     "back": 0.8866688612696682
+    },
+    "mape_pct": {
+     "front": {
+      "calm": 20.2,
+      "surge": 11.6,
+      "hold": 14.3,
+      "dispersal": 6.1
+     },
+     "back": {
+      "calm": 6.7,
+      "surge": 14.9,
+      "hold": 1.9,
+      "dispersal": 4.3
+     }
+    },
+    "bias_pct": {
+     "front": {
+      "calm": -13.4,
+      "surge": 8.8,
+      "hold": 0.1,
+      "dispersal": -4.8
+     },
+     "back": {
+      "calm": 6.7,
+      "surge": 14.7,
+      "hold": 1.8,
+      "dispersal": 4.3
+     }
+    },
+    "mape_pct_all": {
+     "front": 13.2,
+     "back": 6.4
+    },
+    "ranking_share_correct": {
+     "smoothed_estimate": {
+      "all": 0.833,
+      "calm": 1.0,
+      "surge": 0.909,
+      "hold": 0.72,
+      "dispersal": 0.758
+     },
+     "raw_measure_scaled": 0.773
+    },
+    "truth_front_fuller_share": {
+     "calm": 0.0,
+     "surge": 0.061,
+     "hold": 1.0,
+     "dispersal": 0.424
+    },
+    "crowded": {
+     "line_people": 265.2,
+     "truth_cross_s": 17.4,
+     "estimate_cross_s": 17.7,
+     "lag_s": 0.3,
+     "hold_crossings_of_line": 3,
+     "hold_share_above_line": 0.72,
+     "estimate_max_in_hold": 454.0
+    },
+    "dispersal_front": {
+     "true_before": 312.5,
+     "true_after": 241.0,
+     "est_before": 264.6,
+     "est_after": 241.0,
+     "true_drop": 71.5,
+     "est_drop": 23.6
+    },
+    "updates_per_s": 4.66,
+    "seconds_per_update": 0.215,
+    "verdict": {
+     "ranking_8_of_10": {
+      "value": 0.833,
+      "pass": true
+     },
+     "crowded_within_3s": {
+      "value": 0.3,
+      "pass": true
+     },
+     "no_flicker_in_hold": {
+      "value": 3,
+      "pass": false
+     }
+    },
+    "estimator": "headblob",
+    "calibration": {
+     "labelled_frames": [
+      {
+       "t_s": 5.1,
+       "true": {
+        "front": 125.0,
+        "back": 606.0
+       }
+      },
+      {
+       "t_s": 15.0,
+       "true": {
+        "front": 196.0,
+        "back": 469.0
+       }
+      },
+      {
+       "t_s": 27.0,
+       "true": {
+        "front": 312.0,
+        "back": 281.0
+       }
+      },
+      {
+       "t_s": 42.9,
+       "true": {
+        "front": 241.0,
+        "back": 272.0
+       }
+      }
+     ],
+     "note": "piecewise-linear map blobs -> people per zone through these 4 labelled frames of the same run, no empty frame"
+    }
+   }
+  }
+ },
+ "d_4.0": {
+  "run": "d_4.0",
+  "frame_size": [
+   1920,
+   1080
+  ],
+  "scenario": {
+   "front": 333,
+   "back": 606,
+   "total": 1566,
+   "weather": "clear",
+   "camPreset": "mast",
+   "energy": 0.5,
+   "clump": 0.6,
+   "rush": 1.6,
+   "transferTime": 2
+  },
+  "packed_true_front": 796.5,
+  "estimators": {
+   "detector": {
+    "n_samples": 150,
+    "samples_per_s": 3.33,
+    "detection_share_by_phase": {
+     "front": {
+      "calm": 0.0001,
+      "surge": 0.001,
+      "hold": 0.0131,
+      "dispersal": 0.0188
+     },
+     "back": {
+      "calm": 0.2426,
+      "surge": 0.3114,
+      "hold": 0.477,
+      "dispersal": 0.4471
+     }
+    },
+    "raw_measure_mean_by_phase": {
+     "front": {
+      "calm": 0.03,
+      "surge": 0.45,
+      "hold": 10.28,
+      "dispersal": 13.58
+     },
+     "back": {
+      "calm": 147.03,
+      "surge": 156.06,
+      "hold": 130.48,
+      "dispersal": 121.0
+     }
+    },
+    "spearman_raw_vs_true": {
+     "front": 0.8044273555994388,
+     "back": 0.7594967373523639,
+     "both_zones_pooled": -0.16429094240742834
+    },
+    "spearman_estimate_vs_true": {
+     "front": 0.7973227351413357,
+     "back": 0.7743390335679257
+    },
+    "mape_pct": {
+     "front": {
+      "calm": 100.0,
+      "surge": 384.5,
+      "hold": 13826.7,
+      "dispersal": 21511.1
+     },
+     "back": {
+      "calm": 2.9,
+      "surge": 35.8,
+      "hold": 101.1,
+      "dispersal": 85.1
+     }
+    },
+    "bias_pct": {
+     "front": {
+      "calm": -100.0,
+      "surge": 342.9,
+      "hold": 13989.0,
+      "dispersal": 21411.3
+     },
+     "back": {
+      "calm": 1.5,
+      "surge": 29.9,
+      "hold": 101.2,
+      "dispersal": 85.1
+     }
+    },
+    "mape_pct_all": {
+     "front": 9448.6,
+     "back": 61.0
+    },
+    "ranking_share_correct": {
+     "smoothed_estimate": {
+      "all": 0.933,
+      "calm": 1.0,
+      "surge": 0.697,
+      "hold": 1.0,
+      "dispersal": 1.0
+     },
+     "raw_measure_scaled": 0.947
+    },
+    "truth_front_fuller_share": {
+     "calm": 0.0,
+     "surge": 0.394,
+     "hold": 1.0,
+     "dispersal": 1.0
+    },
+    "crowded": {
+     "line_people": 677.0,
+     "truth_cross_s": 19.6,
+     "estimate_cross_s": 19.2,
+     "lag_s": -0.4,
+     "hold_crossings_of_line": 0,
+     "hold_share_above_line": 1.0,
+     "estimate_max_in_hold": 158508.0
+    },
+    "dispersal_front": {
+     "true_before": 813.0,
+     "true_after": 664.3,
+     "est_before": 153979.2,
+     "est_after": 158508.0,
+     "true_drop": 148.7,
+     "est_drop": -4528.8
+    },
+    "updates_per_s": 10.7,
+    "seconds_per_update": 0.093,
+    "verdict": {
+     "ranking_8_of_10": {
+      "value": 0.933,
+      "pass": true
+     },
+     "crowded_within_3s": {
+      "value": -0.4,
+      "pass": true
+     },
+     "no_flicker_in_hold": {
+      "value": 0,
+      "pass": true
+     }
+    },
+    "estimator": "detector",
+    "calibration": {
+     "frames_used": "calm phase only (samples with t < 10 s: 34)",
+     "scale_people_per_detection": {
+      "front": 11322.0,
+      "back": 4.121624324864973
+     }
+    }
+   },
+   "headblob": {
+    "n_samples": 150,
+    "samples_per_s": 3.33,
+    "detection_share_by_phase": {
+     "front": {
+      "calm": 0.0594,
+      "surge": 0.0447,
+      "hold": 0.0297,
+      "dispersal": 0.0206
+     },
+     "back": {
+      "calm": 0.4106,
+      "surge": 0.3967,
+      "hold": 0.4768,
+      "dispersal": 0.4537
+     }
+    },
+    "raw_measure_mean_by_phase": {
+     "front": {
+      "calm": 19.79,
+      "surge": 20.79,
+      "hold": 23.32,
+      "dispersal": 14.85
+     },
+     "back": {
+      "calm": 248.82,
+      "surge": 198.82,
+      "hold": 130.42,
+      "dispersal": 122.79
+     }
+    },
+    "spearman_raw_vs_true": {
+     "front": 0.21205278828426014,
+     "back": 0.8364925372177245,
+     "both_zones_pooled": -0.2941430597785782
+    },
+    "spearman_estimate_vs_true": {
+     "front": 0.4136266342776323,
+     "back": 0.9272908122305971
+    },
+    "mape_pct": {
+     "front": {
+      "calm": 65.8,
+      "surge": 40.3,
+      "hold": 47.1,
+      "dispersal": 24.5
+     },
+     "back": {
+      "calm": 2.1,
+      "surge": 4.9,
+      "hold": 1.0,
+      "dispersal": 0.6
+     }
+    },
+    "bias_pct": {
+     "front": {
+      "calm": 65.8,
+      "surge": 25.1,
+      "hold": 11.8,
+      "dispersal": -24.5
+     },
+     "back": {
+      "calm": -2.1,
+      "surge": -0.8,
+      "hold": -0.1,
+      "dispersal": 0.5
+     }
+    },
+    "mape_pct_all": {
+     "front": 44.9,
+     "back": 2.0
+    },
+    "ranking_share_correct": {
+     "smoothed_estimate": {
+      "all": 0.947,
+      "calm": 0.794,
+      "surge": 0.97,
+      "hold": 1.0,
+      "dispersal": 1.0
+     },
+     "raw_measure_scaled": 0.887
+    },
+    "truth_front_fuller_share": {
+     "calm": 0.0,
+     "surge": 0.394,
+     "hold": 1.0,
+     "dispersal": 1.0
+    },
+    "crowded": {
+     "line_people": 677.0,
+     "truth_cross_s": 19.6,
+     "estimate_cross_s": 16.5,
+     "lag_s": -3.1,
+     "hold_crossings_of_line": 6,
+     "hold_share_above_line": 0.52,
+     "estimate_max_in_hold": 2017.0
+    },
+    "dispersal_front": {
+     "true_before": 813.0,
+     "true_after": 664.3,
+     "est_before": 442.0,
+     "est_after": 569.3,
+     "true_drop": 148.7,
+     "est_drop": -127.3
+    },
+    "updates_per_s": 4.55,
+    "seconds_per_update": 0.22,
+    "verdict": {
+     "ranking_8_of_10": {
+      "value": 0.947,
+      "pass": true
+     },
+     "crowded_within_3s": {
+      "value": -3.1,
+      "pass": true
+     },
+     "no_flicker_in_hold": {
+      "value": 6,
+      "pass": false
+     }
+    },
+    "estimator": "headblob",
+    "calibration": {
+     "labelled_frames": [
+      {
+       "t_s": 5.1,
+       "true": {
+        "front": 333.0,
+        "back": 606.0
+       }
+      },
+      {
+       "t_s": 15.0,
+       "true": {
+        "front": 442.0,
+        "back": 523.0
+       }
+      },
+      {
+       "t_s": 27.0,
+       "true": {
+        "front": 792.0,
+        "back": 271.0
+       }
+      },
+      {
+       "t_s": 42.9,
+       "true": {
+        "front": 664.0,
+        "back": 272.0
+       }
+      }
+     ],
+     "note": "piecewise-linear map blobs -> people per zone through these 4 labelled frames of the same run, no empty frame"
+    }
+   }
+  }
+ },
+ "res_4k": {
+  "run": "res_4k",
+  "frame_size": [
+   3840,
+   2160
+  ],
+  "scenario": {
+   "front": 224,
+   "back": 606,
+   "total": 1294,
+   "weather": "clear",
+   "camPreset": "mast",
+   "energy": 0.5,
+   "clump": 0.6,
+   "rush": 1.6,
+   "transferTime": 2
+  },
+  "packed_true_front": 560.0,
+  "estimators": {
+   "detector": {
+    "n_samples": 150,
+    "samples_per_s": 3.33,
+    "detection_share_by_phase": {
+     "front": {
+      "calm": 0.2391,
+      "surge": 0.1661,
+      "hold": 0.0893,
+      "dispersal": 0.091
+     },
+     "back": {
+      "calm": 0.7076,
+      "surge": 0.7294,
+      "hold": 1.007,
+      "dispersal": 1.0137
+     }
+    },
+    "raw_measure_mean_by_phase": {
+     "front": {
+      "calm": 53.56,
+      "surge": 53.88,
+      "hold": 49.74,
+      "dispersal": 44.52
+     },
+     "back": {
+      "calm": 428.82,
+      "surge": 369.09,
+      "hold": 274.78,
+      "dispersal": 273.97
+     }
+    },
+    "spearman_raw_vs_true": {
+     "front": -0.31917388650000184,
+     "back": 0.8937968452199591,
+     "both_zones_pooled": 0.2177072296473639
+    },
+    "spearman_estimate_vs_true": {
+     "front": -0.30916881957228226,
+     "back": 0.9584911463926423
+    },
+    "mape_pct": {
+     "front": {
+      "calm": 9.5,
+      "surge": 26.4,
+      "hold": 61.8,
+      "dispersal": 61.1
+     },
+     "back": {
+      "calm": 3.3,
+      "surge": 9.7,
+      "hold": 44.3,
+      "dispersal": 43.8
+     }
+    },
+    "bias_pct": {
+     "front": {
+      "calm": 1.4,
+      "surge": -29.8,
+      "hold": -61.8,
+      "dispersal": -61.2
+     },
+     "back": {
+      "calm": 3.3,
+      "surge": 8.8,
+      "hold": 44.2,
+      "dispersal": 43.8
+     }
+    },
+    "mape_pct_all": {
+     "front": 42.0,
+     "back": 27.3
+    },
+    "ranking_share_correct": {
+     "smoothed_estimate": {
+      "all": 0.407,
+      "calm": 1.0,
+      "surge": 0.818,
+      "hold": 0.0,
+      "dispersal": 0.0
+     },
+     "raw_measure_scaled": 0.407
+    },
+    "truth_front_fuller_share": {
+     "calm": 0.0,
+     "surge": 0.182,
+     "hold": 1.0,
+     "dispersal": 1.0
+    },
+    "crowded": {
+     "line_people": 476.0,
+     "truth_cross_s": 19.4,
+     "estimate_cross_s": null,
+     "lag_s": null,
+     "hold_crossings_of_line": 0,
+     "hold_share_above_line": 0.0,
+     "estimate_max_in_hold": 250.9
+    },
+    "dispersal_front": {
+     "true_before": 560.0,
+     "true_after": 436.6,
+     "est_before": 191.6,
+     "est_after": 163.1,
+     "true_drop": 123.4,
+     "est_drop": 28.5
+    },
+    "updates_per_s": 2.63,
+    "seconds_per_update": 0.38,
+    "verdict": {
+     "ranking_8_of_10": {
+      "value": 0.407,
+      "pass": false
+     },
+     "crowded_within_3s": {
+      "value": null,
+      "pass": false
+     },
+     "no_flicker_in_hold": {
+      "value": "0 crossings but never crowded",
+      "pass": false
+     }
+    },
+    "estimator": "detector",
+    "calibration": {
+     "frames_used": "calm phase only (samples with t < 10 s: 34)",
+     "scale_people_per_detection": {
+      "front": 4.182317408017573,
+      "back": 1.4131687242798354
+     }
+    }
+   },
+   "headblob": {
+    "n_samples": 150,
+    "samples_per_s": 3.33,
+    "detection_share_by_phase": {
+     "front": {
+      "calm": 0.1825,
+      "surge": 0.1621,
+      "hold": 0.1469,
+      "dispersal": 0.1297
+     },
+     "back": {
+      "calm": 0.6153,
+      "surge": 0.6128,
+      "hold": 0.7955,
+      "dispersal": 0.7912
+     }
+    },
+    "raw_measure_mean_by_phase": {
+     "front": {
+      "calm": 40.88,
+      "surge": 52.58,
+      "hold": 81.84,
+      "dispersal": 63.48
+     },
+     "back": {
+      "calm": 372.88,
+      "surge": 310.09,
+      "hold": 217.06,
+      "dispersal": 213.85
+     }
+    },
+    "spearman_raw_vs_true": {
+     "front": 0.9186509795147992,
+     "back": 0.8587809680243671,
+     "both_zones_pooled": 0.5188288407600392
+    },
+    "spearman_estimate_vs_true": {
+     "front": 0.9451000120217319,
+     "back": 0.8688451241840837
+    },
+    "mape_pct": {
+     "front": {
+      "calm": 17.0,
+      "surge": 11.7,
+      "hold": 4.1,
+      "dispersal": 7.3
+     },
+     "back": {
+      "calm": 2.7,
+      "surge": 3.7,
+      "hold": 3.1,
+      "dispersal": 1.4
+     }
+    },
+    "bias_pct": {
+     "front": {
+      "calm": -10.7,
+      "surge": 2.6,
+      "hold": 0.3,
+      "dispersal": -4.3
+     },
+     "back": {
+      "calm": -2.3,
+      "surge": 3.6,
+      "hold": 3.0,
+      "dispersal": 1.2
+     }
+    },
+    "mape_pct_all": {
+     "front": 9.4,
+     "back": 2.8
+    },
+    "ranking_share_correct": {
+     "smoothed_estimate": {
+      "all": 0.98,
+      "calm": 1.0,
+      "surge": 0.909,
+      "hold": 1.0,
+      "dispersal": 1.0
+     },
+     "raw_measure_scaled": 0.96
+    },
+    "truth_front_fuller_share": {
+     "calm": 0.0,
+     "surge": 0.182,
+     "hold": 1.0,
+     "dispersal": 1.0
+    },
+    "crowded": {
+     "line_people": 476.0,
+     "truth_cross_s": 19.4,
+     "estimate_cross_s": 20.1,
+     "lag_s": 0.7,
+     "hold_crossings_of_line": 0,
+     "hold_share_above_line": 1.0,
+     "estimate_max_in_hold": 604.0
+    },
+    "dispersal_front": {
+     "true_before": 560.0,
+     "true_after": 436.6,
+     "est_before": 552.9,
+     "est_after": 389.1,
+     "true_drop": 123.4,
+     "est_drop": 163.8
+    },
+    "updates_per_s": 0.97,
+    "seconds_per_update": 1.028,
+    "verdict": {
+     "ranking_8_of_10": {
+      "value": 0.98,
+      "pass": true
+     },
+     "crowded_within_3s": {
+      "value": 0.7,
+      "pass": true
+     },
+     "no_flicker_in_hold": {
+      "value": 0,
+      "pass": true
+     }
+    },
+    "estimator": "headblob",
+    "calibration": {
+     "labelled_frames": [
+      {
+       "t_s": 5.1,
+       "true": {
+        "front": 224.0,
+        "back": 606.0
+       }
+      },
+      {
+       "t_s": 15.0,
+       "true": {
+        "front": 308.0,
+        "back": 523.0
+       }
+      },
+      {
+       "t_s": 27.0,
+       "true": {
+        "front": 560.0,
+        "back": 270.0
+       }
+      },
+      {
+       "t_s": 42.9,
+       "true": {
+        "front": 438.0,
+        "back": 270.0
+       }
+      }
+     ],
+     "note": "piecewise-linear map blobs -> people per zone through these 4 labelled frames of the same run, no empty frame"
+    }
+   }
+  }
+ }
+}

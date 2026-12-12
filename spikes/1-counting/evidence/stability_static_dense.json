@@ -1,0 +1,42 @@
+{
+ "source": "data/footage/static-dense-35386384-34s.mp4",
+ "seconds": 29.85,
+ "updates": 84,
+ "updates_per_s": 2.81,
+ "busy_threshold": 0.6,
+ "crowded_threshold": 0.85,
+ "areas": {
+  "front": {
+   "raw_min": 86.0,
+   "raw_max": 107.0,
+   "smooth_min": 95.0,
+   "smooth_max": 100.0,
+   "raw_value_changes": 76,
+   "smooth_value_changes": 5,
+   "raw_level_changes": 14,
+   "smooth_level_changes": 0,
+   "raw_level_reversals": 13,
+   "smooth_level_reversals": 0,
+   "fill_pct_smooth": [
+    78.4,
+    82.5
+   ]
+  },
+  "back": {
+   "raw_min": 38.0,
+   "raw_max": 54.0,
+   "smooth_min": 42.0,
+   "smooth_max": 48.0,
+   "raw_value_changes": 80,
+   "smooth_value_changes": 7,
+   "raw_level_changes": 0,
+   "smooth_level_changes": 0,
+   "raw_level_reversals": 0,
+   "smooth_level_reversals": 0,
+   "fill_pct_smooth": [
+    40.3,
+    46.1
+   ]
+  }
+ }
+}

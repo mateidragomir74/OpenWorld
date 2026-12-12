@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sound check</title>
+<link rel="stylesheet" href="/assets/soundcheck.css">
+</head>
+<body>
+<main class="wrap">
+  <p class="kicker">Phone test</p>
+  <h1>Sound check</h1>
+  <p class="lede">Play one track loud, close to the phones. Each phone films 15 seconds of it and uploads. The report checks whether the right track was matched.</p>
+  <div class="warn" id="off" hidden>Phone test mode is off, so plays are not recorded. Start the server with --phone-test.</div>
+  <div class="tracks" id="tracks" aria-live="polite"></div>
+  <div class="now" id="now">Nothing playing.</div>
+  <audio id="player" preload="none" loop></audio>
+</main>
+<script type="module" src="/assets/soundcheck.js"></script>
+</body>
+</html>

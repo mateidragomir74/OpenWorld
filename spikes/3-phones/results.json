@@ -1,0 +1,96 @@
+{
+ "public": "https://deal-car-cleaners-assist.trycloudflare.com",
+ "phones": 5,
+ "note": "clients run on the build laptop over its home connection, through the public tunnel; not real phones, not mobile data",
+ "draft_found": true,
+ "rows": [
+  {
+   "phone": 0,
+   "page_status": 200,
+   "join_status": 200,
+   "page_bytes": 638,
+   "join_s": 1.83,
+   "sid": "GecSOlSt38vlK8vUq-U_CA",
+   "ws_first_message": "fan",
+   "push_s": 0.68,
+   "offer_title": "Trap fans: a quiet spot nearby",
+   "reconnect_s": 0.32,
+   "reconnect_same_fan": true
+  },
+  {
+   "phone": 1,
+   "page_status": 200,
+   "join_status": 200,
+   "page_bytes": 638,
+   "join_s": 1.57,
+   "sid": "F7ogkdIlfm9LiKmi-udAPg",
+   "ws_first_message": "fan",
+   "push_s": 0.68,
+   "offer_title": "Skip the crush: Bar Nord",
+   "reconnect_s": 0.33,
+   "reconnect_same_fan": true
+  },
+  {
+   "phone": 2,
+   "page_status": 200,
+   "join_status": 200,
+   "page_bytes": 638,
+   "join_s": 1.32,
+   "sid": "OkLvmxgOLryZkLNTp-A38Q",
+   "ws_first_message": "fan",
+   "push_s": 0.68,
+   "offer_title": "House heads: a quiet spot nearby",
+   "reconnect_s": 0.32,
+   "reconnect_same_fan": true
+  },
+  {
+   "phone": 3,
+   "page_status": 200,
+   "join_status": 200,
+   "page_bytes": 638,
+   "join_s": 0.89,
+   "sid": "I5YZ7QJpGyZQ3MWoid2Cvw",
+   "ws_first_message": "fan",
+   "push_s": 0.68,
+   "offer_title": "Rock fans: a quiet spot nearby",
+   "reconnect_s": 0.31,
+   "reconnect_same_fan": true
+  },
+  {
+   "phone": 4,
+   "page_status": 200,
+   "join_status": 200,
+   "page_bytes": 638,
+   "join_s": 0.8,
+   "sid": "nSa7JOsT3k8g1-ADxAX5fg",
+   "ws_first_message": "fan",
+   "push_s": 0.68,
+   "offer_title": "Skip the crush: Bar Nord",
+   "reconnect_s": 0.31,
+   "reconnect_same_fan": true
+  }
+ ],
+ "join_s": {
+  "max": 1.83,
+  "median": 1.32
+ },
+ "push_received": "5 of 5",
+ "push_s": {
+  "max": 0.68,
+  "median": 0.68
+ },
+ "reconnect_ok": "5 of 5",
+ "film_quest_found": true,
+ "upload": {
+  "file": "fan01_pexels-35340079_nova_k_demo_mild_plain.mp4",
+  "mb": 7.7,
+  "status": 200,
+  "seconds": 0.83,
+  "accept_status": 200,
+  "reply": "{\"ok\":true,\"clip_id\":\"d241068199f6458cb527e3055345c16f\",\"duration\":9.292617}"
+ },
+ "public_organizer_without_token": 401,
+ "public_snapshot_without_token": 401,
+ "public_join_bad_token": 403,
+ "public_upload_not_video": 409
+}

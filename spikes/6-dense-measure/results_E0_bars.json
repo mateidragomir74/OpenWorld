@@ -1,0 +1,86 @@
+{
+ "bars_E0_cal4_smoothed": {
+  "ranking_count": {
+   "calm": 1.0,
+   "surge": 0.978,
+   "hold": 1.0,
+   "dispersal": 0.95,
+   "all": 0.983
+  },
+  "ranking_density": {
+   "calm": 1.0,
+   "surge": 1.0,
+   "hold": 1.0,
+   "dispersal": 1.0,
+   "all": 1.0
+  },
+  "truth_front_fuller_by_count_share": {
+   "calm": 0.0,
+   "surge": 0.311,
+   "hold": 1.0,
+   "dispersal": 0.383
+  },
+  "crowded": {
+   "line": 476.0,
+   "truth_cross_s": 25.4,
+   "smoothed_cross_s": 26.666666666666668,
+   "lag_s": 1.27,
+   "raw_cross_s": 24.666666666666668,
+   "smoothed_est_at_hold_end": 529.0
+  },
+  "hold": {
+   "crossings_raw": 0,
+   "crossings_smoothed": 0,
+   "smoothed_range": [
+    529.0,
+    576.0
+   ],
+   "raw_range": [
+    480.8476821192053,
+    601.225165562914
+   ],
+   "share_smoothed_above_line": 1.0
+  },
+  "dispersal": {
+   "true_hold_mean": 560.0,
+   "true_end_mean": 420.0,
+   "est_hold_mean_55_60": 529.0,
+   "est_end_mean_75_80": 473.6,
+   "est_drop": 55.4,
+   "true_cross_cleared_s": null,
+   "smoothed_cross_cleared_s": null,
+   "cleared_line": 420.0,
+   "est_end_below_cleared": false
+  },
+  "mape_smoothed": {
+   "front": {
+    "calm": 2.3,
+    "surge": 5.0,
+    "hold": 3.3,
+    "dispersal": 9.9,
+    "all": 5.1
+   },
+   "back": {
+    "calm": 4.8,
+    "surge": 4.0,
+    "hold": 1.8,
+    "dispersal": 5.8,
+    "all": 3.8
+   }
+  },
+  "mape_raw": {
+   "front": {
+    "calm": 2.5,
+    "surge": 5.0,
+    "hold": 3.6,
+    "dispersal": 9.0
+   },
+   "back": {
+    "calm": 2.1,
+    "surge": 2.8,
+    "hold": 2.0,
+    "dispersal": 6.8
+   }
+  }
+ }
+}

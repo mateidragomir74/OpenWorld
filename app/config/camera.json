@@ -1,0 +1,14 @@
+{
+  "source": "data/footage/pexels-35386384-6to18s-4k.mp4",
+  "areas": {
+    "front": [[0.20, 0.30], [0.68, 0.30], [0.68, 0.80], [0.20, 0.80]],
+    "back": [[0.68, 0.62], [1.0, 0.62], [1.0, 1.0], [0.5, 1.0], [0.5, 0.80], [0.68, 0.80]]
+  },
+  "scale": {"front": 33, "back": 48},
+  "imgsz": 960,
+  "model": "yolo11n",
+  "sliced": true,
+  "max_side": 0,
+  "overlay": "dots",
+  "note": "Demo footage: 12 s stretch (6.4 s to 18.4 s) of Pexels video 35386384 (daytime beach stage concert), 4K, looped. Detector: yolo11n on 640 px tiles upscaled to 960 (sliced), about 2 to 3 updates/s; the streamed picture runs at about 15 fps independently. Counts are raw detected heads per area and undercount the packed crowd in front of the stage; `scale` converts them to an estimated zone headcount and is a DEMO CALIBRATION (not a measurement): over one loop it keeps front at about 88-99% of main_front capacity (4000) and back at about 41-53% of main_back capacity (5000), below the 0.60 dest_available threshold. Areas are fixed polygons and the camera zooms in slowly over the loop. The stage roof shows readable event text (an independence-anniversary banner)."
+}

@@ -1,0 +1,30 @@
+# Local tool state
+.claude/
+
+# Media and model weights stay out of git (large, and footage has its own licences)
+*.mp4
+*.mov
+*.wav
+*.mp3
+*.pt
+*.pth
+*.onnx
+
+# Runtime media, downloaded footage, tools and model run folders
+data/
+tools/
+runs/
+
+# Environments and secrets
+.venv/
+venv/
+node_modules/
+__pycache__/
+.env
+.env.*
+
+# Large intermediate series from the dense-measure study (regenerate with its scripts)
+spikes/6-dense-measure/series/
+
+# The simulator keeps its own small check scripts and vendored three.js in git
+!sim/tools/

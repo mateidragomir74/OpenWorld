@@ -1,0 +1,57 @@
+{
+ "source": "data/footage/mixkit-4401.mp4",
+ "model": "yolo11n",
+ "imgsz": 1920,
+ "sliced": false,
+ "clip_seconds": 19.8,
+ "resolution": "1920x1080",
+ "seconds": 18.71,
+ "updates": 167,
+ "updates_per_s": 8.93,
+ "peak_gpu_mb_torch": 193,
+ "areas": {
+  "far_crowd": {
+   "raw_min": 0.0,
+   "raw_max": 30.0,
+   "smooth_min": 0.0,
+   "smooth_max": 25.0,
+   "raw_value_changes": 125,
+   "smooth_value_changes": 54,
+   "raw_value_reversals": 16,
+   "smooth_value_reversals": 7,
+   "line": 16.64,
+   "median_smooth": 16.0,
+   "raw_crossings": 36,
+   "smooth_crossings": 12
+  },
+  "crossing_centre": {
+   "raw_min": 1.0,
+   "raw_max": 60.0,
+   "smooth_min": 3.0,
+   "smooth_max": 52.0,
+   "raw_value_changes": 126,
+   "smooth_value_changes": 54,
+   "raw_value_reversals": 14,
+   "smooth_value_reversals": 5,
+   "line": 7.5,
+   "median_smooth": 7.0,
+   "raw_crossings": 20,
+   "smooth_crossings": 10
+  },
+  "front_right": {
+   "raw_min": 0.0,
+   "raw_max": 15.0,
+   "smooth_min": 0.0,
+   "smooth_max": 11.0,
+   "raw_value_changes": 123,
+   "smooth_value_changes": 29,
+   "raw_value_reversals": 21,
+   "smooth_value_reversals": 7,
+   "line": 7.5,
+   "median_smooth": 7.0,
+   "raw_crossings": 42,
+   "smooth_crossings": 11
+  }
+ },
+ "line_rule": "median smoothed reading + 4%"
+}

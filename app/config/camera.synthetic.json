@@ -1,0 +1,51 @@
+{
+  "source": "data/synthetic/crowd_festival_80s.mp4",
+  "areas": {
+    "front": [
+      [
+        0.3718,
+        0.4041
+      ],
+      [
+        0.6282,
+        0.4041
+      ],
+      [
+        0.6021,
+        0.2545
+      ],
+      [
+        0.3979,
+        0.2545
+      ]
+    ],
+    "back": [
+      [
+        0.0769,
+        0.8811
+      ],
+      [
+        0.9231,
+        0.8811
+      ],
+      [
+        0.7565,
+        0.4041
+      ],
+      [
+        0.2435,
+        0.4041
+      ]
+    ]
+  },
+  "scale": {
+    "front": 5.551,
+    "back": 1.453
+  },
+  "imgsz": 960,
+  "model": "yolo11n",
+  "sliced": true,
+  "max_side": 0,
+  "overlay": "dots",
+  "note": "SIMULATED FEED (computer-generated festival crowd rendered in Blender, 4K, fixed camera, 80 s, 15 fps; exact per-frame truth in data/synthetic/festival/truth.csv). Areas are the two ground polygons (front pen 16x13 m, back area 32x20 m) projected through the camera and lifted to 0.9 m body height, because the counter tests box centres. Detector settings as camera.json (yolo11n, sliced 640 tiles to 960). `scale` is fitted on the CALM phase only (first 15 s): true people per detection, front 5.551, back 1.453, so a reading is an estimate of PEOPLE in the area, not of the 4000/5000 map zones. It is deliberately NOT tuned to give 'calm 60%, hold above 85%': on this footage the pen detections do not rise with the true count (see spikes/5-synthetic-crowd/NOTES.md), so one scale cannot follow the surge; the front reading stays far below the truth once the pen is packed. Use with CAMERA_CONFIG=app/config/camera.synthetic.json."
+}

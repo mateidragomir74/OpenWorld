@@ -1,0 +1,25 @@
+{
+ "n_updates": 53,
+ "duration_s": 30.4,
+ "fps_mean": 1.74,
+ "areas": {
+  "front": {
+   "raw_mean": 82.2,
+   "raw_maxstep_pct": 22.9,
+   "raw_maxstep_abs": 22.0,
+   "raw_flips": 0,
+   "smooth_maxstep_pct": 8.3,
+   "smooth_maxstep_abs": 7.0,
+   "smooth_flips": 0
+  },
+  "back": {
+   "raw_mean": 36.2,
+   "raw_maxstep_pct": 42.9,
+   "raw_maxstep_abs": 18.0,
+   "raw_flips": 0,
+   "smooth_maxstep_pct": 22.6,
+   "smooth_maxstep_abs": 7.0,
+   "smooth_flips": 0
+  }
+ }
+}

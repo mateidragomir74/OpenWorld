@@ -1,0 +1,178 @@
+{
+ "R": [
+  {
+   "left": 2,
+   "mid": 3,
+   "right": 2
+  },
+  {
+   "left": 2,
+   "mid": 4,
+   "right": 2
+  },
+  {
+   "left": 2,
+   "mid": 4,
+   "right": 2
+  },
+  {
+   "left": 2,
+   "mid": 4,
+   "right": 2
+  },
+  {
+   "left": 2,
+   "mid": 3,
+   "right": 2
+  },
+  {
+   "left": 2,
+   "mid": 4,
+   "right": 2
+  },
+  {
+   "left": 2,
+   "mid": 4,
+   "right": 2
+  },
+  {
+   "left": 2,
+   "mid": 4,
+   "right": 2
+  },
+  {
+   "left": 2,
+   "mid": 4,
+   "right": 2
+  },
+  {
+   "left": 2,
+   "mid": 4,
+   "right": 2
+  }
+ ],
+ "B": [
+  {
+   "arc_top": 71,
+   "left": 33,
+   "right": 24,
+   "plaza": 6
+  },
+  {
+   "arc_top": 88,
+   "left": 38,
+   "right": 19,
+   "plaza": 6
+  },
+  {
+   "arc_top": 82,
+   "left": 42,
+   "right": 22,
+   "plaza": 5
+  },
+  {
+   "arc_top": 82,
+   "left": 37,
+   "right": 19,
+   "plaza": 5
+  },
+  {
+   "arc_top": 74,
+   "left": 40,
+   "right": 19,
+   "plaza": 6
+  },
+  {
+   "arc_top": 79,
+   "left": 41,
+   "right": 19,
+   "plaza": 4
+  },
+  {
+   "arc_top": 81,
+   "left": 34,
+   "right": 10,
+   "plaza": 4
+  },
+  {
+   "arc_top": 93,
+   "left": 36,
+   "right": 13,
+   "plaza": 3
+  },
+  {
+   "arc_top": 85,
+   "left": 33,
+   "right": 15,
+   "plaza": 6
+  },
+  {
+   "arc_top": 93,
+   "left": 38,
+   "right": 20,
+   "plaza": 5
+  }
+ ],
+ "C": [
+  {
+   "ring_right": 15,
+   "ring_left": 11,
+   "far_edge": 5,
+   "arena": 6
+  },
+  {
+   "ring_right": 9,
+   "ring_left": 10,
+   "far_edge": 5,
+   "arena": 5
+  },
+  {
+   "ring_right": 13,
+   "ring_left": 3,
+   "far_edge": 3,
+   "arena": 7
+  },
+  {
+   "ring_right": 10,
+   "ring_left": 2,
+   "far_edge": 4,
+   "arena": 7
+  },
+  {
+   "ring_right": 3,
+   "ring_left": 5,
+   "far_edge": 5,
+   "arena": 6
+  },
+  {
+   "ring_right": 10,
+   "ring_left": 3,
+   "far_edge": 4,
+   "arena": 3
+  },
+  {
+   "ring_right": 13,
+   "ring_left": 6,
+   "far_edge": 3,
+   "arena": 4
+  },
+  {
+   "ring_right": 16,
+   "ring_left": 10,
+   "far_edge": 6,
+   "arena": 3
+  },
+  {
+   "ring_right": 12,
+   "ring_left": 10,
+   "far_edge": 3,
+   "arena": 3
+  },
+  {
+   "ring_right": 13,
+   "ring_left": 6,
+   "far_edge": 3,
+   "arena": 2
+  }
+ ]
+}

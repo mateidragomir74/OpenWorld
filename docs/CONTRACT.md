@@ -1,0 +1,330 @@
+# Build contract
+
+One shared agreement for everyone writing code in this repo. If code and this file disagree, fix one of them in the same change.
+
+## Layout
+
+```
+app/
+  config/festival.json     zones, walk times, terminals, sponsors, rewards, timetable, thresholds
+  config/camera.json       video source and the polygons that map camera areas to zones
+  core/clock.py            Clock, SimClock, RealClock
+  core/models.py           dataclasses below
+  core/world.py            World: all mutable state, no I/O
+  sim/crowd.py             simulated fans reacting to offers
+  sim/taps.py              simulated wristband taps, idle-bar detection
+  quests/engine.py         quest lifecycle and guardrails
+  quests/drafting.py       TemplateDrafter, ClaudeCliDrafter
+  sensing/counter.py       video -> people per camera area
+  media/audio_match.py     where a noisy clip sits inside a clean track
+  media/autoedit.py        clip(s) -> 15 s vertical edit
+  media/rank.py            clip quality score
+  server.py                FastAPI app: REST, WebSockets, static pages
+  web/                     organizer.html, fan.html, artist.html, sponsor.html (plain JS, no build step)
+tests/                     pytest
+spikes/N-name/             measurement scripts and NOTES.md per spike
+data/                      runtime media and footage (git-ignored)
+```
+
+Python 3.12, environment in `.venv` (create with `uv venv --python 3.12 .venv`). Run things as `.venv/Scripts/python.exe -m pytest` from the repo root. Imports are absolute: `from app.core.world import World`.
+
+## Rules for all code
+
+- **Time and randomness are injected.** Nothing in `core`, `sim` or `quests` calls `time.time()`, `time.sleep()`, `datetime.now()` or the global `random`. They take a `Clock` and a `random.Random`. Tests use `SimClock` and a fixed seed.
+- **All times in `core`, `sim` and `quests` are simulation seconds** (floats) from the start of the scenario.
+- **No real people, artists or brands.** Fans, artists and sponsors are invented names. The festival name comes from config.
+- **Every simulated number is flagged.** Anything shown to a user that did not come from the camera carries `simulated: true` in its payload, and the UI marks it.
+- **No network calls** outside `quests/drafting.py` and the server itself.
+- **Do not commit.** The orchestrator commits. Do not add dependencies without saying so in your report.
+
+## Clock
+
+```python
+class Clock(Protocol):
+    def now(self) -> float: ...          # simulation seconds
+
+class SimClock:                           # tests
+    def __init__(self, start: float = 0.0): ...
+    def advance(self, dt: float) -> None: ...
+
+class RealClock:                          # server
+    def __init__(self, speed: float = 30.0): ...   # simulation seconds per real second
+```
+
+## Models (`core/models.py`)
+
+```python
+@dataclass
+class Zone:
+    id: str; name: str
+    kind: str                 # "stage" | "bar" | "food" | "sponsor" | "viewpoint" | "gate"
+    capacity: int
+    terminals: list[str]      # terminal ids located in this zone
+    camera_key: str | None    # key in camera.json if a camera covers this zone
+    base: float = 0.0         # background headcount: from the camera, or from the scenario
+    delta: int = 0            # net moves caused by quests (sum over all zones is always 0)
+
+@dataclass
+class Reward:
+    kind: str                 # "perk" | "status" | "access" | "merch"
+    label: str
+    cost: float               # lei per redemption, simulated
+    funded_by: str            # "sponsor:<id>" | "venue:<zone_id>" | "organizer"
+
+@dataclass
+class Fan:
+    id: str; name: str
+    kind: str                 # "sim" | "phone"
+    zone_id: str
+    tastes: list[str]
+    reward_pref: dict[str, list[float]]   # reward kind -> [accepts+1, ignores+1]
+    active_quest_id: str | None = None
+    cooldown_until: float = 0.0
+    level: int = 1
+
+@dataclass
+class Quest:
+    id: str
+    kind: str                 # "go" | "film"
+    film_type: str | None     # "drop_your_clip" | "film_the_festival" | "dispersal_angle" | "first_set_crew"
+    proof: str                # "tap" | "clip"
+    source_zone: str; dest_zone: str
+    title: str; body: str
+    variants: dict[str, dict] # taste -> {"title":..., "body":...}
+    reward_tiers: list[Reward]; tier_index: int
+    slots: int
+    time_limit_s: float       # how long a fan has after accepting
+    offer_window_s: float     # how long the quest stays open after approval
+    sponsor_id: str | None; fee_per_visitor: float
+    budget_cap: float; spent: float
+    status: str               # "draft" | "active" | "closed" | "rejected"
+    closed_reason: str | None # "filled" | "expired" | "source_cleared" | "dest_filling" | "budget"
+    created_at: float; approved_at: float | None
+    offered_to: set[str]; accepted: dict[str, float]; completed: dict[str, float]  # fan_id -> time
+    drafted_by: str           # "template" | "llm"
+```
+
+## World (`core/world.py`)
+
+```python
+class World:
+    zones: dict[str, Zone]; fans: dict[str, Fan]; quests: dict[str, Quest]
+    sponsors: dict[str, dict]; config: dict
+
+    @classmethod
+    def from_config(cls, path, rng, n_sim_fans=3000) -> "World": ...
+    def occupancy(self, zone_id) -> int            # max(0, round(base + delta))
+    def fill(self, zone_id) -> float               # occupancy / capacity
+    def set_base(self, zone_id, headcount) -> None # camera or scenario
+    def move(self, fan_id, to_zone) -> None        # updates fan.zone_id and both deltas
+    def walk_minutes(self, a, b) -> float
+    def snapshot(self) -> dict                     # JSON-ready, for the UI
+```
+
+Occupancy is `base + delta`. A fan standing in a zone at the start is part of that zone's `base`. Moving a fan subtracts one from the source's `delta` and adds one to the destination's. This lets a real camera count drive `base` while quests visibly change the total.
+
+## Quest engine (`quests/engine.py`)
+
+```python
+class QuestEngine:
+    def __init__(self, world, clock, rng, drafter, taps=None): ...
+    autopilot: bool; nightly_budget: float
+
+    def tick(self) -> list[dict]                   # triggers, offers, escalation, expiry; returns events
+    def approve(self, quest_id, edits: dict | None = None) -> dict
+    def reject(self, quest_id) -> dict
+    def accept(self, fan_id, quest_id) -> dict     # {"ok": bool, "reason": str | None}
+    def complete(self, fan_id, quest_id, proof: dict) -> dict
+    def stats(self) -> dict
+```
+
+`proof` is `{"type": "tap", "terminal_id": ...}` or `{"type": "clip", "zone_id": ..., "at": ..., "clip_id": ...}`.
+
+Lifecycle:
+
+1. **Trigger.** A zone's fill is at or above `crowded` and a destination within `max_walk_min` has fill at or below `dest_available`, or is a bar flagged idle by the tap feed. Film triggers come from the timetable (set ended, small-stage set starting soon) and from idle sponsor or viewpoint zones.
+2. **Draft.** The engine builds a list of allowed options (destinations, reward tiers, slot ceiling). The drafter picks among them and writes the copy. The engine then clamps whatever comes back to the guardrails. Status `draft`.
+3. **Approve.** Organizer action, or automatic if `autopilot` and budget allow. Status `active`.
+4. **Offer.** Sent in batches to fans in the source zone who have no active quest and no cooldown.
+5. **Escalate.** Every `escalate_every_s`, if accepted slots are under `escalate_below` of the total, move to the next reward tier, or widen the audience if there is no higher tier or the budget would be exceeded.
+6. **Complete.** Proof is checked against the destination and the time limit. The reward is charged to `spent`. For sponsor quests the fee is recorded.
+7. **Close.** Slots filled, offer window over, source fill at or below `cleared`, destination fill at or above `dest_limit`, or budget reached.
+8. **Learn.** Accepting adds to the fan's `reward_pref` for that reward kind; ignoring an offer until it closes adds to the other side.
+
+Invariants (each one has a test, and the 1,000-run random test asserts all of them every tick):
+
+- Accepted slots never exceed `slots`, and `slots` never exceeds the destination's free capacity at approval.
+- A fan holds at most one active quest, and is never offered a quest before `cooldown_until`.
+- No quest is created or kept open toward a zone at or above `dest_limit`.
+- `spent` never exceeds `budget_cap`, and the tier does not rise once slots are full.
+- An accepted slot is released when the fan's time limit passes.
+- Nothing is offered while a quest is `draft`, unless autopilot approved it.
+- A completion is refused without valid proof for the destination inside the time limit.
+- The sum of all zone `delta` values is zero.
+
+## Events
+
+`tick()` and the action methods return events as plain dicts with a `type` and a `t`:
+
+`zone_update`, `tap`, `bar_idle`, `quest_drafted`, `quest_approved`, `quest_offered` (with `fan_id`), `quest_accepted`, `quest_escalated`, `quest_completed`, `quest_slot_released`, `quest_closed`, `clip_received`, `edit_ready`, `stats`.
+
+## Drafting (`quests/drafting.py`)
+
+```python
+class Drafter(Protocol):
+    def draft(self, options: dict) -> dict: ...
+```
+
+`options` holds the trigger, the allowed destinations with their fill and walk time, the allowed reward tiers per destination, the slot ceiling, the taste groups present in the source zone and their sizes, and sponsor budgets. The return value holds `dest_zone`, `slots`, `tier_index`, `title`, `body`, `variants` and `drafted_by`. Titles are at most 40 characters and bodies at most 140.
+
+- `TemplateDrafter`: deterministic, no network. Used in tests and as the fallback.
+- `ClaudeCliDrafter`: runs the local `claude` command with a JSON-only prompt, in a worker thread, with a timeout. On any failure it returns the template result. Only fictitious data goes into the prompt.
+
+## Taps (`sim/taps.py`)
+
+```python
+class TapFeed:
+    def __init__(self, world, clock, rng): ...
+    def tick(self) -> list[dict]                   # tap events: terminal_id, zone_id, amount, t, simulated
+    def rate(self, zone_id) -> float               # taps per simulated minute, smoothed
+    def is_idle(self, zone_id) -> bool
+    def record(self, terminal_id, amount, fan_id=None) -> dict   # a tap caused by a quest completion
+```
+
+## Sensing (`sensing/counter.py`)
+
+```python
+class ZoneCounter:
+    def __init__(self, source, areas: dict[str, list[list[float]]], imgsz=1280, device="cuda"): ...
+    def start(self) -> None                        # background thread; loops a video file
+    def stop(self) -> None
+    def latest(self) -> dict                       # {"counts": {key: int}, "total": int, "fps": float, "t": float}
+    def jpeg(self) -> bytes                        # latest annotated frame
+```
+
+`source` is a file path or a camera index. `areas` are polygons in 0..1 frame coordinates. Counts are smoothed so a static scene does not flicker.
+
+## Media
+
+```python
+# media/audio_match.py
+def find_offset(clip_path, track_path) -> dict     # {"offset_s", "confidence", "runner_up_ratio"}
+
+def match_track(clip_path, track_paths: list) -> dict   # {"track": path | None, "offset_s", "confidence", "runner_up_ratio"}; None below the match threshold
+
+# media/autoedit.py
+def make_edit(clip_paths, track_path, out_path, caption: dict, duration=15.0) -> dict
+    # {"out_path", "offset_s", "cuts": [seconds], "render_s", "width", "height"}
+
+# media/rank.py
+def score_clip(path) -> dict                       # {"steadiness", "sharpness", "audio_energy", "motion", "score"}
+```
+
+Edits are 1080×1920, H.264 + AAC, 30 fps, with the caption and a visible "AI-edited" tag burned in.
+
+## Server (`server.py`)
+
+- Pages: `/` organizer, `/fan` fan (needs `?j=<join token>`), `/artist`, `/sponsor/{id}`.
+- WebSockets: `/ws/organizer`, `/ws/fan/{session_id}`. Each sends a full snapshot on connect, then events.
+- REST: `POST /api/fan/join`, `POST /api/fan/{sid}/accept/{qid}`, `POST /api/fan/{sid}/complete/{qid}`, `POST /api/fan/{sid}/clip/{qid}` (multipart), `POST /api/quests/{qid}/approve`, `POST /api/quests/{qid}/reject`, `POST /api/autopilot`, `POST /api/scenario/{name}`, `GET /api/snapshot`, `GET /api/artist/pack`, `GET /api/sponsor/{id}`, `GET /camera.mjpg`, `GET /qr.png`.
+- A one-second loop runs the scenario, the tap feed and the engine, then broadcasts.
+- The fan side is reachable from the public internet during demos. Joining needs the token from the QR code. Uploads are capped at 80 MB, must be video, and are checked with `ffprobe` before any processing. Organizer, artist and sponsor routes need the organizer token.
+
+## UI payload
+
+The server owns the mapping from world/engine state to these payloads (`app/ui_state.py` for the real engine, `app/fake_state.py` for `--fake`). The screens never read internal class shapes. Every value that did not come from the camera or a real phone action carries `simulated: true` and the UI shows a "SIM" chip next to it; camera-driven values are tagged "camera". All JSON, sent as WebSocket messages `{"type": ..., ...}`.
+
+`seconds_left` everywhere is **real wall-clock seconds** (simulation seconds divided by the clock speed), so a countdown on screen matches what people see on their watch. `t` is simulation seconds. `clock` is the simulated time of night as "HH:MM" (the night starts at 21:30).
+
+### Organizer: `{"type": "snapshot", ...}` (sent on connect and every second; `GET /api/snapshot` returns the same object)
+
+```
+mode            "fake" | "real"
+festival        str
+t, clock, speed
+map             {width, height}
+zones[]         {id, name, kind, capacity, occupancy, fill, crowded, shape: [[x,y]...],
+                 source: "camera" | "simulated", simulated: bool,
+                 camera_key: str|null, idle: bool, tap_rate: float|null (taps per sim minute),
+                 terminals: int}
+camera          {available: bool, fps: float|null, total: int|null,
+                 areas: [{key, zone_id, name, count}]}        # counts are real (camera)
+taps[]          {zone_id, name, rate, idle, history: [float, ...<=40], simulated: true}
+quests          {drafts: [Q], active: [Q], closed: [Q]}       # closed: newest first, max 12
+movers[]        {quest_id, from, to, progress: 0..1}          # <= 150, simulated: true as a whole
+stats           {people_moved:{value,simulated}, extra_revenue:{value,simulated}, reward_cost:{...},
+                 sponsor_fees:{...}, clips_received:{value,simulated:false},
+                 source:{zone_id,name,fill_at_approval:float|null,fill_now,simulated}}
+autopilot       {on, budget_total, budget_left, simulated: true}
+timetable[]     {artist, zone_id, zone_name, start, end, state: "live"|"next"|"done"}
+history         {zone_id: [fill, ...]}  one sample per real second, last 180 (3 minutes), added by the server
+join_url        str   (QR target; image at /qr.png)
+fans_joined     int   (phone sessions)
+```
+
+Quest object `Q`:
+
+```
+id, status ("draft"|"active"|"closed"|"rejected"), title, body, kind ("go"|"film"), film_type, proof ("tap"|"clip"),
+source {id,name}, dest {id,name}, walk_min,
+tiers[] {label, kind, cost, funded_by_name}, tier_index,
+slots, accepted, completed, seconds_left (null for drafts), funded_by (display string), sponsor (name|null),
+fee_per_visitor, drafted_by ("template"|"llm"), closed_reason (str|null), source_fill_at_approval (float|null),
+approved_ago_s (real seconds since approval, null for drafts),
+simulated: bool   # true when accepted/completed numbers include simulated fans
+```
+
+### Fan: `{"type": "fan", ...}` (sent on connect and every second to `/ws/fan/{sid}`; `GET /api/fan/{sid}/state` returns it)
+
+```
+fan          {id, name, level, zone_id, zone_name, tastes[], completed_count}
+offers[]     {id, title, body (in the fan's taste variant), kind, proof, film_type, source_name, dest_id, dest_name,
+              walk_min, reward:{label, kind, tier, tiers}, slots_left, seconds_left}
+active       null | {quest_id, title, body, dest_id, dest_name, walk_min, proof, film_type, seconds_left,
+                     reward:{label, kind, tier, tiers}}
+last_result  null | {id, quest_title, reward_label, level, level_up}   # id increases; the UI shows each id once
+clip         null | {clip_id, quest_id, status: "checking"|"received"|"editing"|"ready"|"failed", message, edit_url|null}
+                     # "received" = clip accepted and reward given, no editor attached (the default until media/autoedit is plugged into server.process_clip)
+tastes_available[]   (join screen)
+```
+
+### REST bodies and errors
+
+`GET /api/fan/config?j=<join token>` returns `{tastes, festival}` for the join screen. `POST /api/fan/join {token, tastes[<=2], sid?}` returns `{sid, state}` (`state` is a fan payload); a valid `sid` re-attaches to the same fan without needing the token. Env `ORG_TOKEN` / `JOIN_TOKEN` fix the tokens (dev only), `PUBLIC_URL` sets the QR base, `CAMERA_CONFIG` points at another camera.json.
+
+Auto-edit hook: `app.server.process_clip(clip_id, path, quest, fan)` runs in a worker thread after a validated upload; report progress with `app.state.mark_clip(clip_id, status=..., message=..., edit_path=...)`. Errors are `{"error": code, "detail": text}` with 4xx status. Upload errors: `not_video` (415), `too_large` (413), `bad_video` (422), `no_active_quest` (409).
+
+## Additions made while implementing core/sim/quests
+
+Signatures above are unchanged; these are extras (all with defaults) that the server and tests can rely on.
+
+- **Models.** `Zone` also has `start` (scenario headcount, the reset target) and `shape` (map polygon). `Quest` also has `fee_per_clip`, `fee_earned`, `set_id`, `taste_filter`, `audience` ("narrow" | "wide"), `tier_at_accept` (tier locked when the fan accepts), `released`, `offer_order`, `slot_ceiling`, `*_at_approval` fields, `next_escalation_at`, `escalations`, `approved_by` ("organizer" | "autopilot"). `quest_public(q)` in `core/models.py` is the JSON-ready summary.
+- **World.** `add_phone_fan(name, tastes, zone_id)`, `fans_in(zone_id)`, `set_window(set)`, `end_set(set_id, t)`, `reset(origin)`, `camera_driven` (zone ids whose base comes from a camera, so their `simulated` flag is false), `epoch` (bumped by `reset`; engine, taps, crowd and scenario drop their state when it changes). `from_config` also accepts a config dict.
+- **Engine action methods** (`approve(quest_id, edits=None, by="organizer")`, `reject`, `accept`, `complete`) return `{"ok", "reason", "events": [...]}`; the caller broadcasts those events. `tick()` returns its own events. Nothing is buffered inside the engine. `CrowdSim.tick()` returns the events of the accepts and completions it triggered; broadcast those too. Also: `offers_for(fan_id)`, `preferred_reward_kind(fan)`, `clips`, `people_moved`.
+- **Closing rules.** A quest closes `filled` when the last slot is taken; accepted fans may still arrive. `dest_filling` also cancels accepted-but-not-arrived fans. A released slot is not re-offered (the trigger drafts a new quest if the source is still crowded). Accept reserves the reward cost up front, so `spent` never exceeds `budget_cap`.
+- **Budgets.** Organizer-funded quests draw on `nightly_budget` (venue rewards count too); sponsor-funded quests are limited by the sponsor's `budget` (reward cost plus fee per visitor or clip). A sponsor with `zone_id: null` funds bars unless it has `funds_kinds`.
+- **Sim.** `CrowdSim(world, engine, clock, rng)` and `Scenario(world, clock, rng)` (both in `sim/crowd.py`). Scenario events: `reset`, `surge_main`, `bar_nord_idle`, `set_ends`, `small_set_soon`; `Scenario.frozen = True` holds the background crowd still. Per server tick, call in this order: scenario, taps, crowd, engine.
+- **Taps.** `record()` returns the redemption event (amount 0, with `extra_amount`); an extra paid purchase is queued and delivered by the next `tick()`. `TapFeed.extra_revenue` is what `stats()` reports.
+- **Stats.** `stats()["extra_revenue"]` is a number, flagged by `extra_revenue_simulated` and the top-level `simulated: true`.
+- **ClaudeCliDrafter** is a stub that delegates to `TemplateDrafter`; the constructor is `ClaudeCliDrafter(timeout_s=8.0, fallback=None)`.
+
+## Additions: clip pipeline, artist pack, sponsor receipt
+
+- **festival.json.** Each timetable entry has a fictitious `title` (song name): Neon Tide, Paper Moons, Slow Harbour.
+- **`app/clips.py`.** `ClipPipeline(config, edits_dir, mark, tracks_dir=None)` is the real-mode `process_clip` (a callable with `manages_status = True`; the server leaves the "editing" status to it). At most 2 renders run at once; later clips wait with status `received` (the fan sees `checking`). Steps: `match_track` against the timetable's tracks (a match gives set, artist and song; none keeps the phone audio and files the clip under the quest's set, else "Festival moments", id `moments`), `score_clip`, `make_edit` (caption: artist, song, festival from config, "Day 1", a hook from a built-in list), poster JPEG. `build_pack(records, sets, festival)` is the pure function behind the artist pack.
+- **Clip record** (memory plus `data/clips.json`, not reloaded on restart): `clip_id, fan_id, fan_name, quest_id, film_type, zone_id, set_id, artist, song, matched, confidence, runner_up_ratio, position_ambiguous (ratio >= 0.97), scores{steadiness,sharpness,audio_energy,motion,score}, edit_path, poster_path, status (received|editing|ready|failed), error, render_s, total_s, created, checking`. Edits and posters are written to `data/edits/<clip_id>.mp4|.jpg`.
+- **Routes.** `GET /api/fan/{sid}/edit/{clip_id}` (owner session only), `GET /api/artist/edit/{clip_id}` and `/api/artist/poster/{clip_id}` (organizer token). Edits are served inline with HTTP Range (206). `GET /api/artist/pack` returns `{festival, day, totals{clips_received, edits_ready, fans_filmed, edits_failed, edits_pending}, sets[{set_id, artist, song, stage, time, received, ready, featured[3 clip ids], clips[ranked, max 12]}], rights_note}`. `GET /api/sponsor/{id}` returns the statement (visitors, clips, fees, reward cost, budget used and left, cost per visit, quests), `simulated: true`. `/artist` and `/sponsor/{id}` accept `?k=<organizer token>` once and set the cookie.
+- **Payload.** Organizer snapshot gains `sponsors[{id, name}]` (for the links in the demo drawer). Events `clip_received` (adds `fan`) and `edit_ready` (adds `quest_id, artist, song`). Fan `clip.status` is `checking` while the clip waits or is matched, then `editing`, `ready` (with `edit_url`) or `failed`. Offers are ordered: taste copy variant, then the fan's preferred reward kind, then walk time.
+- **Server.** `create_app(..., tracks_dir=None)` points the matcher at another folder (tests). Backend hooks used when present: `clip_context(qid)`, `sponsor_receipt(sid)`.
+
+## Additions: edit before approval
+
+- `POST /api/quests/{qid}/approve` takes an optional JSON body `{"slots": int, "tier_index": int, "title": str, "body": str}`; every key is optional and unknown keys are ignored. A wrong type returns 409 `{"ok": false, "reason": "bad_edit"}` and the quest stays a draft. Both backends implement `approve_with(qid, body)`; `ui_state.parse_edits` is the shared validator.
+- `QuestEngine.approve(..., edits)` clamps `slots` to the ceiling and `tier_index` to the quest's tiers, and trims `title` and `body` with the drafting limits (40 and 140) after turning control characters and newlines into spaces. Empty strings are ignored. A changed title or body drops `q.variants` so every fan sees the organizer's wording (a narrow audience is kept by pinning `taste_filter` to the old variant tastes). The `quest_approved` event carries `edited: true` when anything changed.
+- Organizer screen: each draft card has an Edit button that opens an inline editor (`.cedit`). The editor and the frozen read-only view (`.cview`) are skipped by `reconcile()` while open, so snapshot updates cannot move focus, caret or typed text. If the draft disappears, the editor closes.
+
+## Phone test mode
+
+Off by default. On with `--phone-test` or env `PHONE_TEST=1` (read in `main()` only; `create_app(phone_test_dir=...)` is the switch for tests). `app/phone_metrics.py` appends one JSON line per event to `data/phone_test/events.jsonl`: `t` (server unix time), `kind`, `sid` (first 6 hex of SHA-256 of the session id), `device` (iphone / android / other, from the User-Agent; the User-Agent, IP address and session id are never stored), plus fields. Kinds: `run_start`, `join` (`server_ms`, `ready_ms`), `join_client`, `ws_open` / `ws_close` (`n` = connection count), `visibility`, `push` (`latency_ms`: server send to acked-after-render, server clock), `upload` (`bytes`, `duration_s`, `server_ms`, `soundcheck_track`), `upload_client` (`client_ms`), `edit_ready` / `edit_failed` (`secs`, `matched_track`, `confidence`, `quest_set`, `quest_track`), `edit_play`, `soundcheck_play` / `soundcheck_stop`.
+
+When on, the join and config replies carry `pm: true`; a fan state pushed over the WebSocket with an offer that phone was not sent before carries `probe`. The fan page reports over its WebSocket as `{"type": "pm", "kind": ..., "id": ..., "ago_ms": ...}` (whitelisted, clamped, deduplicated by `id`; resent after reconnects) and acks a probe as `{"kind": "ack", "probe": ..., "shown": bool}`. With the mode off none of this is sent. `/soundcheck` (organizer token) plays the timetable tracks through `/api/soundcheck/audio/{set_id}` (Range) and posts `/api/soundcheck/event`; the track playing at upload time is the expected answer for "right track matched". `scripts/phone_report.py` prints pass/fail per test-plan row for the newest run (`--all` for every run) and exits 0 only if all rows pass; `scripts/phone_test.ps1` runs the tunnel, the server and the report.

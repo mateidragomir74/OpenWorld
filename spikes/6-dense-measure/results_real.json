@@ -1,0 +1,120 @@
+{
+ "beach": {
+  "samples": 24,
+  "stats": {
+   "front_cov": {
+    "mean": 0.567,
+    "cv_pct": 14.67,
+    "min": 0.336,
+    "max": 0.689
+   },
+   "front_blobs": {
+    "mean": 629.125,
+    "cv_pct": 10.76,
+    "min": 379.0,
+    "max": 700.0
+   },
+   "front_blob_per_m2": {
+    "mean": 0.546,
+    "cv_pct": 10.76,
+    "min": 0.329,
+    "max": 0.608
+   },
+   "back_cov": {
+    "mean": 0.294,
+    "cv_pct": 34.63,
+    "min": 0.145,
+    "max": 0.489
+   },
+   "back_blobs": {
+    "mean": 140.75,
+    "cv_pct": 37.38,
+    "min": 37.0,
+    "max": 256.0
+   },
+   "back_blob_per_m2": {
+    "mean": 0.165,
+    "cv_pct": 37.38,
+    "min": 0.043,
+    "max": 0.301
+   },
+   "empty_sand_cov": {
+    "mean": 0.157,
+    "cv_pct": 116.54,
+    "min": 0.0,
+    "max": 0.542
+   },
+   "empty_sand_blobs": {
+    "mean": 1.042,
+    "cv_pct": 153.0,
+    "min": 0.0,
+    "max": 6.0
+   },
+   "empty_sand_blob_per_m2": {
+    "mean": 0.118,
+    "cv_pct": 153.0,
+    "min": 0.0,
+    "max": 0.682
+   }
+  }
+ },
+ "static": {
+  "samples": 34,
+  "stats": {
+   "front_cov": {
+    "mean": 0.356,
+    "cv_pct": 6.93,
+    "min": 0.261,
+    "max": 0.391
+   },
+   "front_blobs": {
+    "mean": 544.471,
+    "cv_pct": 4.15,
+    "min": 475.0,
+    "max": 583.0
+   },
+   "front_blob_per_m2": {
+    "mean": 0.473,
+    "cv_pct": 4.15,
+    "min": 0.412,
+    "max": 0.506
+   },
+   "back_cov": {
+    "mean": 0.162,
+    "cv_pct": 4.87,
+    "min": 0.131,
+    "max": 0.174
+   },
+   "back_blobs": {
+    "mean": 105.441,
+    "cv_pct": 4.18,
+    "min": 98.0,
+    "max": 116.0
+   },
+   "back_blob_per_m2": {
+    "mean": 0.124,
+    "cv_pct": 4.18,
+    "min": 0.115,
+    "max": 0.136
+   },
+   "empty_sand_cov": {
+    "mean": 0.0,
+    "cv_pct": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "empty_sand_blobs": {
+    "mean": 0.0,
+    "cv_pct": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "empty_sand_blob_per_m2": {
+    "mean": 0.0,
+    "cv_pct": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   }
+  }
+ }
+}
