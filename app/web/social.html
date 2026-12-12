@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Social pack</title>
+<link rel="stylesheet" href="/assets/organizer.css">
+<link rel="stylesheet" href="/assets/social.css">
+</head>
+<body class="social">
+<header class="sp-top">
+  <div class="sp-brand">
+    <h1>Social pack <span class="dot">&middot;</span> Day 1</h1>
+    <div class="sp-sub"><span id="festival">Festival</span> <span class="dot">&middot;</span> Notes: <b id="scorer">Local estimate</b></div>
+  </div>
+  <div class="sp-actions">
+    <a class="btn primary" id="pack" href="/api/social/pack.zip" download="Day-1.zip">Download today's pack</a>
+    <button class="btn" id="simulate" type="button">Simulate 24h</button>
+    <button class="btn ghost" id="clear-sim" type="button" hidden>Clear simulated views</button>
+  </div>
+</header>
+<div class="sp-banner" id="sim-banner" hidden><span class="chip sim">SIM</span> Views on this page are simulated.</div>
+<div class="sp-status" id="status" role="status" aria-live="polite"></div>
+
+<main class="sp-main">
+  <section class="sp-problems" id="problems" hidden></section>
+
+  <section class="sp-sec" aria-labelledby="h-templates">
+    <h2 id="h-templates">Templates</h2>
+    <p class="sp-hint">Ranked by how well they do: the note of each rendered edit first, then the views you give back. Switch a template off to stop making it.</p>
+    <div class="tpl-list" id="templates"></div>
+  </section>
+
+  <section class="sp-sec" aria-labelledby="h-clips">
+    <h2 id="h-clips">Today's clips</h2>
+    <p class="sp-hint">Post the two edits shown first on each clip. After 24 hours, tick "Posted" and type the views: the ranking learns from them.</p>
+    <div class="clip-list" id="clips"></div>
+  </section>
+
+  <section class="sp-sec" aria-labelledby="h-quests">
+    <h2 id="h-quests">Filming quests</h2>
+    <ul class="quest-list" id="quests"></ul>
+    <p class="sp-hint">Edit <code>app/config/social.json</code> to change quests and templates.</p>
+  </section>
+</main>
+<div class="offline" id="offline" hidden>Lost connection. Retrying.</div>
+<script type="module" src="/assets/social.js"></script>
+</body>
+</html>

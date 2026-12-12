@@ -5,6 +5,7 @@ const store = (() => { try { localStorage.setItem('_t', '1'); return localStorag
 let sid = store.getItem('hs_sid');
 let st = null, picked = [], tastes = [], conn = null, toast = '', toastUntil = 0;
 let upload = { phase: 'idle', pct: 0, qid: null, err: '' };
+let consent = (() => { try { return sessionStorage.getItem('hs_consent') === '1'; } catch (_) { return false; } })();   // this session only
 let ends = {}, prevTier = {}, raisedUntil = {}, prevActive = null, busy = false;
 const seen = () => Number(store.getItem('hs_seen_' + sid) || 0);
 const setSeen = (n) => store.setItem('hs_seen_' + sid, String(n));
@@ -188,8 +189,10 @@ function activeView() {
     if (u.phase === 'up') proof = `<div class="panel"><h3 class="poster">Uploading</h3><div class="bar-up"><i style="width:${u.pct}%"></i></div><p>${u.pct}%. Keep this screen open.</p></div>`;
     else if (u.phase === 'check' || u.phase === 'wait') proof = `<div class="panel"><h3 class="poster"><span class="spin"></span>Checking your clip...</h3><p>Making sure the video plays.</p></div>`;
     else proof = `${u.err ? `<div class="err">${esc(u.err)}</div>` : ''}
-      <label class="cta alt" for="clipfile">Film 15 seconds</label>
-      <input class="hidden" type="file" id="clipfile" accept="video/*" capture="environment">
+      <label class="consent"><input type="checkbox" id="consent" ${consent ? 'checked' : ''}><span>The festival may post my clip</span></label>
+      <p class="fine consent-fine">Other people in your shot have not agreed. Avoid close-ups of faces.</p>
+      <label class="cta alt ${consent ? '' : 'off'}" for="clipfile" aria-disabled="${consent ? 'false' : 'true'}">Film 15 seconds</label>
+      <input class="hidden" type="file" id="clipfile" accept="video/*" capture="environment" ${consent ? '' : 'disabled'}>
       <p class="fine">Up to 80 MB. We cut your clip to the real sound.</p>`;
   } else {
     proof = `<button class="cta alt" data-act="tap" data-id="${esc(a.quest_id)}" ${busy ? 'disabled' : ''}>Tap wristband at ${esc(a.dest_name)}</button>
@@ -281,7 +284,14 @@ document.addEventListener('touchend', (e) => {
 }, { passive: true });
 
 document.addEventListener('change', (e) => {
+  if (e.target.id === 'consent') {
+    consent = e.target.checked;
+    try { sessionStorage.setItem('hs_consent', consent ? '1' : '0'); } catch (_) { /* private mode: remembered in memory only */ }
+    render();
+    return;
+  }
   if (e.target.id !== 'clipfile' || !e.target.files.length) return;
+  if (!consent) { upload.err = 'Tick the box to let the festival post your clip.'; render(); return; }
   const f = e.target.files[0];
   e.target.value = '';
   if (f.size > 80 * 1024 * 1024) { upload.err = 'That clip is over 80 MB. Film a shorter one.'; render(); return; }
@@ -296,7 +306,7 @@ function sendClip(f) {
   const tUp = Date.now();
   const fd = new FormData();
   fd.append('file', f, f.name || 'clip.mp4');
-  x.open('POST', `/api/fan/${sid}/clip/${encodeURIComponent(qid)}`);
+  x.open('POST', `/api/fan/${sid}/clip/${encodeURIComponent(qid)}?consent=1`);
   x.upload.onprogress = (ev) => { if (ev.lengthComputable) { upload.pct = Math.round((ev.loaded / ev.total) * 100); render(); } };
   x.upload.onload = () => { upload.phase = 'check'; render(); };
   x.onerror = () => { pmSend('upload_client', { client_ms: Date.now() - tUp, ok: false }); upload = { phase: 'idle', pct: 0, qid, err: 'The upload failed. Check your connection and try again.' }; render(); };

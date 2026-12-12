@@ -339,5 +339,6 @@ h2, h3 { font-weight: inherit; font-size: inherit; }
 [hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 
+.ctr-note { color: var(--dim); font-size: 0.72rem; margin-top: 0.1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @container (max-width: 760px) { #lg-src, .maplegend .dots { display: none; } .lg i.ramp { width: 6rem; } .mapfoot { gap: 0.6rem; padding-inline: 1rem; } }
 @container (max-width: 560px) { .mapchip { display: none; } }

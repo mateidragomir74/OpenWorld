@@ -188,6 +188,7 @@ class RealBackend:
             "seconds_left": left, "funded_by": sponsor or cur["funded_by_name"],
             "sponsor": sponsor, "fee_per_visitor": fee,
             "drafted_by": q.drafted_by, "reason": getattr(q, "reason", "") or "", "option_id": getattr(q, "option_id", None),
+            "social_id": getattr(q, "social_id", None),
             "closed_reason": q.closed_reason,
             "source_fill_at_approval": q.source_fill_at_approval,
             "approved_ago_s": None if q.approved_at is None else self._real_s(now - q.approved_at),

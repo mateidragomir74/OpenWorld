@@ -264,23 +264,23 @@ def film_setup(tmp_path, **kw):
 
 def test_upload_refuses_non_video(tmp_path):
     _, c, sid, qid = film_setup(tmp_path)
-    r = c.post(f"/api/fan/{sid}/clip/{qid}", files={"file": ("a.txt", b"hello", "text/plain")})
+    r = c.post(f"/api/fan/{sid}/clip/{qid}?consent=1", files={"file": ("a.txt", b"hello", "text/plain")})
     assert r.status_code == 415 and r.json()["error"] == "not_video"
     assert not list((tmp_path / "uploads").glob("*.part"))
 
 
 def test_upload_refuses_oversize(tmp_path):
     _, c, sid, qid = film_setup(tmp_path, max_upload=1024)
-    r = c.post(f"/api/fan/{sid}/clip/{qid}", files={"file": ("a.mp4", b"\0" * 5000, "video/mp4")})
+    r = c.post(f"/api/fan/{sid}/clip/{qid}?consent=1", files={"file": ("a.mp4", b"\0" * 5000, "video/mp4")})
     assert r.status_code == 413 and r.json()["error"] == "too_large"
-    r = c.post(f"/api/fan/{sid}/clip/{qid}", content=b"\0" * 5000, headers={"content-type": "video/mp4"})
+    r = c.post(f"/api/fan/{sid}/clip/{qid}?consent=1", content=b"\0" * 5000, headers={"content-type": "video/mp4"})
     assert r.status_code == 413
     assert not list((tmp_path / "uploads").glob("*.part"))
 
 
 def test_upload_refuses_fake_video_and_needs_active_quest(tmp_path):
     app, c, sid, qid = film_setup(tmp_path)
-    r = c.post(f"/api/fan/{sid}/clip/{qid}", files={"file": ("a.mp4", b"not really a video" * 50, "video/mp4")})
+    r = c.post(f"/api/fan/{sid}/clip/{qid}?consent=1", files={"file": ("a.mp4", b"not really a video" * 50, "video/mp4")})
     assert r.status_code == 422 and r.json()["error"] == "bad_video"
     r = c.post(f"/api/fan/{sid}/clip/nope", files={"file": ("a.mp4", b"x", "video/mp4")})
     assert r.status_code == 409 and r.json()["error"] == "no_active_quest"
@@ -293,7 +293,7 @@ def test_upload_accepts_real_video_and_completes(tmp_path):
     clip = tmp_path / "c.mp4"
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=duration=1:size=160x120:rate=10",
                     "-pix_fmt", "yuv420p", str(clip)], check=True)
-    r = c.post(f"/api/fan/{sid}/clip/{qid}", files={"file": ("c.mp4", clip.read_bytes(), "video/mp4")})
+    r = c.post(f"/api/fan/{sid}/clip/{qid}?consent=1", files={"file": ("c.mp4", clip.read_bytes(), "video/mp4")})
     assert r.status_code == 200, r.text
     clip_id = r.json()["clip_id"]
     st = c.get(f"/api/fan/{sid}/state").json()
@@ -317,7 +317,7 @@ def test_edit_hook_result_marks_clip_ready_and_is_served_only_to_owner(tmp_path)
                     "-pix_fmt", "yuv420p", str(clip)], check=True)
     with TestClient(app) as tc:                                   # runs the lifespan so background tasks live
         tc.cookies.set(server.COOKIE, ORG)
-        r = tc.post(f"/api/fan/{sid}/clip/{qid}", files={"file": ("c.mp4", clip.read_bytes(), "video/mp4")})
+        r = tc.post(f"/api/fan/{sid}/clip/{qid}?consent=1", files={"file": ("c.mp4", clip.read_bytes(), "video/mp4")})
         assert r.status_code == 200
         for _ in range(40):
             st = tc.get(f"/api/fan/{sid}/state").json()
@@ -469,9 +469,78 @@ def test_phone_test_upload_and_edit_events(tmp_path):
     with TestClient(app) as tc:
         tc.cookies.set(server.COOKIE, ORG)
         assert tc.post("/api/soundcheck/event", json={"event": "play", "track": "nova_k_demo"}).status_code == 200
-        r = tc.post(f"/api/fan/{sid}/clip/{qid}", files={"file": ("c.mp4", clip.read_bytes(), "video/mp4")})
+        r = tc.post(f"/api/fan/{sid}/clip/{qid}?consent=1", files={"file": ("c.mp4", clip.read_bytes(), "video/mp4")})
         assert r.status_code == 200, r.text
         up = wait_for(pt, lambda e: e["kind"] == "upload")[0]
         assert up["bytes"] == clip.stat().st_size and 1.5 < up["duration_s"] < 2.5 and up["server_ms"] >= 0 and up["soundcheck_track"] == "nova_k_demo"
         done = wait_for(pt, lambda e: e["kind"] == "edit_ready")[0]
         assert done["secs"] >= 0 and done["clip"] == up["clip"] and done["matched_track"] is None
+
+
+# ------------------------------------------------------------------ consent (UGC social quests)
+@pytest.mark.skipif(not server.find_ffprobe() or not shutil.which("ffmpeg"), reason="ffmpeg/ffprobe not installed")
+def test_upload_without_consent_is_refused(tmp_path):
+    app, c, sid, qid = film_setup(tmp_path)
+    clip = tmp_path / "c.mp4"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=duration=1:size=160x120:rate=10",
+                    "-pix_fmt", "yuv420p", str(clip)], check=True)
+    upload_dir = tmp_path / "uploads"
+    for url in (f"/api/fan/{sid}/clip/{qid}", f"/api/fan/{sid}/clip/{qid}?consent=0", f"/api/fan/{sid}/clip/{qid}?consent=true"):
+        r = c.post(url, files={"file": ("c.mp4", clip.read_bytes(), "video/mp4")})
+        assert r.status_code == 400 and r.json()["error"] == "consent_required" and r.json()["detail"]
+    assert app.state.clips == {} and list(upload_dir.glob("*.mp4")) == [] and list(upload_dir.glob("*.part")) == []
+    assert c.get(f"/api/fan/{sid}/state").json()["active"]["quest_id"] == qid          # quest still open for the fan
+    r = c.post(f"/api/fan/{sid}/clip/{qid}?consent=1", files={"file": ("c.mp4", clip.read_bytes(), "video/mp4")})
+    assert r.status_code == 200
+    rec = app.state.clips[r.json()["clip_id"]]
+    assert rec["consent"] is True and rec["consent_at"] > 0
+
+
+def test_consent_is_checked_after_session_and_quest(tmp_path):
+    _, c, sid, qid = film_setup(tmp_path)
+    assert c.post("/api/fan/bogus/clip/q1", files={"file": ("a.mp4", b"x", "video/mp4")}).status_code == 401
+    r = c.post(f"/api/fan/{sid}/clip/nope", files={"file": ("a.mp4", b"x", "video/mp4")})
+    assert r.status_code == 409 and r.json()["error"] == "no_active_quest"
+
+
+def test_social_api_needs_the_organizer_token(tmp_path):
+    _, c = make(tmp_path)
+    for m, u in (("get", "/api/social/state"), ("post", "/api/social/views"), ("get", "/social"), ("post", "/api/social/template/classic"),
+                 ("post", "/api/social/clip/x"), ("get", "/api/social/variant/x/classic")):
+        assert getattr(c, m)(u).status_code == 401, u
+
+
+def test_social_state_on_an_app_without_clips(tmp_path):
+    _, c = make(tmp_path)
+    s = org(c).get("/api/social/state").json()
+    assert s["clips"] == [] and s["sim_active"] is False and s["scorer"] == "local" and len(s["templates"]) == 11
+
+
+def test_simulate_on_an_app_without_clips(tmp_path):
+    _, c = make(tmp_path)
+    org(c)
+    r = c.post("/api/social/simulate").json()
+    assert r["ok"] is True and r["added"] == 0
+    assert c.get("/api/social/state").json()["sim_active"] is False
+    assert c.post("/api/social/clear_sim").json() == {"ok": True, "removed": 0}
+    assert TestClient(c.app).post("/api/social/simulate").status_code == 401
+
+
+def test_social_page_keeps_the_token_like_artist(tmp_path):
+    _, c = make(tmp_path)
+    r = c.get(f"/social?k={ORG}", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/social" and server.COOKIE in r.headers.get("set-cookie", "")
+    assert TestClient(c.app).get("/social").status_code == 401
+    page = c.get("/social")
+    assert page.status_code == 200 and "social.js" in page.text and page.headers["cache-control"] == "no-store"
+    assert c.get("/assets/social.js").status_code == 200 and c.get("/assets/social.css").status_code == 200
+
+
+def test_snapshot_counts_clips_selected_for_social(tmp_path):
+    app, c = make(tmp_path)
+    s = org(c).get("/api/snapshot").json()
+    assert s["stats"]["clips_social"] == {"value": 0, "simulated": False}
+    app.state.clips["x"] = {"clip_id": "x", "sid": "s", "consent": True, "social": {"eligible": True, "reason": None}, "status": "ready"}
+    app.state.clips["y"] = {"clip_id": "y", "sid": "s", "consent": True, "social": {"eligible": False, "reason": "no_artist"}, "status": "ready"}
+    assert c.get("/api/snapshot").json()["stats"]["clips_social"]["value"] == 1
+    assert 'href="/social"' in (server.WEB / "organizer.html").read_text(encoding="utf-8")
