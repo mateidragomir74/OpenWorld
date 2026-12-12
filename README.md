@@ -19,7 +19,8 @@ Labels used below:
 
 These need an answer before Saturday.
 
-1. **Does Saturday's build reuse the pre-event code?** Decided so far: pre-event code is kept in this repo. Still open: whether it is reused or rewritten. The rules bar reuse (Art. 5.2); ask the organizers before relying on it.
+
+
 2. **Demo scope.** Section 7 proposes one path shown live and moves the rest to the pitch. Nobody has confirmed it, but the prototype in `app/` was built to that proposal, so changing the scope means changing the prototype. 25% of the score is whether things work live.
 3. **Which filming quest is shown live.** Proposed: the dispersal angle, because the heatmap moves and a clip arrives in the same moment.
 4. **Is the room-camera demo worth the risk?** It needs the organizer's permission (section 10).
