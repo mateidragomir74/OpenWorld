@@ -39,6 +39,32 @@ class Drafter(Protocol):
     def draft(self, options: dict) -> dict: ...
 
 
+SOURCE_WORD = {"camera": "camera", "beacon": "beacons", "feed": "feed", "simulated": "simulated"}
+
+
+def _inputs_by_zone(options: dict) -> dict:
+    return {d["zone_id"]: d for d in options.get("inputs") or [] if isinstance(d, dict) and "zone_id" in d}
+
+
+def _measured_by_feed(inputs: dict) -> bool:
+    return any(d.get("source") in ("feed", "beacon") for d in inputs.values())
+
+
+def density_reason(options: dict, dest: dict) -> str | None:
+    """One line on what the numbers say ("Front pen at 1.27 people/m2 (camera), VIP bars quiet: 2 taps/min"), or None."""
+    inputs = _inputs_by_zone(options)
+    src = inputs.get(options.get("source_zone"))
+    if not src or src.get("per_m2") is None:
+        return None
+    text = f"{options.get('source_name', 'Here')} at {src['per_m2']:.2f} people/m² ({SOURCE_WORD.get(src.get('source'), 'simulated')})"
+    d = inputs.get(dest["zone_id"])
+    if d and d.get("taps_per_min") is not None:
+        text += f", {dest['name']} quiet: {d['taps_per_min']:.0f} taps/min"
+    else:
+        text += f", {dest['name']} has room, {int(round(dest['walk_min']))} min away"
+    return text
+
+
 class TemplateDrafter:
     """Deterministic, no network. Used in tests and as the fallback for any other drafter."""
 
@@ -46,7 +72,14 @@ class TemplateDrafter:
         trig = options["trigger"]
         ft = trig.get("film_type")
         dests = options["destinations"]
-        dest = min(dests, key=lambda d: (d["walk_min"], d["fill"], d["zone_id"]))  # ties keep list order: sponsors, then venue
+        inputs = _inputs_by_zone(options)
+        if _measured_by_feed(inputs):   # a feed site: of equally near places, send people to the one with the fewest taps
+            def taps(d):
+                v = (inputs.get(d["zone_id"]) or {}).get("taps_per_min")
+                return float("inf") if v is None else v
+            dest = min(dests, key=lambda d: (d["walk_min"], taps(d), d["fill"], d["zone_id"]))
+        else:
+            dest = min(dests, key=lambda d: (d["walk_min"], d["fill"], d["zone_id"]))  # ties keep list order: sponsors, then venue
         slots = min(dest["slot_ceiling"], max(1, int(options.get("default_slots") or dest["slot_ceiling"])))
         walk = int(round(dest["walk_min"]))
         pct = int(round(dest["fill"] * 100))
@@ -67,7 +100,9 @@ class TemplateDrafter:
         else:
             title = f"Skip the crush: {dest['name']}"
             body = f"{src} is packed. {dest['name']} is {walk} min away and {pct}% full. Tap your wristband there to claim your reward."
-        if ft is None:
+        if ft is None and density_reason(options, dest):
+            reason = density_reason(options, dest)
+        elif ft is None:
             reason = f"Closest place with room: {walk} min, {pct}% full. {dest.get('sponsor_name') or 'The festival'} pays."
         else:
             reason = f"{dest['name']} has room, {walk} min away."
@@ -166,6 +201,17 @@ TASK = {
 }
 
 
+def _measurements(options: dict, chosen: dict | None = None) -> dict:
+    """Readings of the source and the destinations, only on sites that know people per square metre."""
+    inputs = _inputs_by_zone(options)
+    ids = [options.get("source_zone")] + [d["zone_id"] for d in ([chosen] if chosen else options.get("destinations") or []) if "zone_id" in d]
+    rows = [{"place": d["name"], "people_per_m2": d.get("per_m2"), "percent_full": int(round(float(d.get("fill") or 0) * 100)),
+             "counted_by": SOURCE_WORD.get(d.get("source"), "simulated"), "camera_count": d.get("camera"),
+             "wristband_count": d.get("beacon"), "payments_per_minute": d.get("taps_per_min")}
+            for zid in ids if (d := inputs.get(zid))]
+    return {"measurements": rows} if any(r["people_per_m2"] is not None for r in rows) else {}
+
+
 def build_prompt(options: dict) -> str:
     chosen = options.get("chosen") or (options.get("destinations") or [{}])[0]
     trig = options.get("trigger", {})
@@ -184,6 +230,7 @@ def build_prompt(options: dict) -> str:
         "artist_on_stage": options.get("artist"),
         "fans_by_taste_in_crowded_place": options.get("taste_groups", {}),
     }
+    situation.update(_measurements(options, chosen))
     tastes = list(options.get("taste_groups", {}))[:3]
     return PROMPT.format(
         situation=json.dumps(situation, ensure_ascii=False, indent=1), title_max=TITLE_MAX, body_max=BODY_MAX,
@@ -214,6 +261,7 @@ def _go_prompt(options: dict) -> str:
         "fans_by_taste_in_crowded_place": options.get("taste_groups", {}),
         "options": menu,
     }
+    situation.update(_measurements(options))
     return GO_PROMPT.format(
         situation=json.dumps(situation, ensure_ascii=False, indent=1), title_max=TITLE_MAX, body_max=BODY_MAX,
         reason_max=REASON_MAX - 20, tastes=json.dumps(list(options.get("taste_groups", {}))[:3]),

@@ -11,6 +11,7 @@ import { CROWD_KEYS } from './scenario.js';
 
 const q = new URLSearchParams(location.search);
 const MANUAL = q.get('manual') === '1';
+const FEED = q.get('feed') === '1';   // festival feed mode (feed.js): the page plays the festival for the app
 const SITE = q.get('site') === 'beachplease' ? 'beachplease' : 'default';
 const W = Number(q.get('w')) || 1920, H = Number(q.get('h')) || 1080;
 const BASE_EXPOSURE = 1.0;
@@ -111,6 +112,27 @@ function get() {
 }
 
 // ---------------------------------------------------------------- render
+// Draw the post-processed scene from `cam`. hi: an overview preset (clean image). advance: count this draw in the grain frame number.
+function drawView(cam, hi, advance = true) {
+  const bp = SITE === 'beachplease';
+  const expo = BASE_EXPOSURE * Math.pow(2, misc.exposure) * weather.exposureAuto * (bp ? (weather.bpExposure ?? 1) : 1);
+  const clean = (k) => (hi && !userSet.has(k)) ? 0 : misc[k];
+  post.render(scene, cam, { ao: misc.ao, bloom: misc.bloom * (0.6 + 0.9 * weather.nightness + 0.7 * weather.stage), exposure: expo, grain: clean('grain'), soft: clean('soft'), vignette: clean('vignette'), grade: bp ? (hi ? 0 : 0.35) : undefined, frame: advance ? frameNo++ : frameNo, bloomThreshold: 1.3 - 0.5 * weather.nightness });
+}
+// feed.js hooks in here: beforeDraw(T) runs after the frame is updated and before the user's view is drawn; true = it drew (shadow map is current)
+const hooks = { beforeDraw: null };
+// the feed camera pass: the same scene and look from the fixed feed camera, without the world labels (the user's view is drawn right after)
+const feedRig = FEED ? new CamRig(W / H, SITE) : null;
+if (feedRig) { feedRig.setAspect(W / H); feedRig.cam.layers.disableAll(); for (const l of [0, 1, 2]) feedRig.cam.layers.enable(l); }   // not layer 3: the quest highlight
+function drawFeedView(T) {
+  const lg = world.labelGroup, vis = lg ? lg.visible : false;
+  if (lg) lg.visible = false;
+  weather.update(T, feedRig.cam, misc.quality);
+  drawView(feedRig.cam, false, false);
+  weather.update(T, rig.cam, misc.quality);
+  if (lg) lg.visible = vis;
+}
+
 function renderFrame(alpha = 0) {
   if (barrierSite !== crowd.site) { world.buildBarriers(crowd.site); barrierSite = crowd.site; }
   const T = crowd.time + alpha * DT;
@@ -119,9 +141,10 @@ function renderFrame(alpha = 0) {
   weather.update(T, rig.cam, misc.quality);
   sun.position.copy(sun.position);
   const bp = SITE === 'beachplease', hi = bp && BP_HI.includes(rig.s.camPreset) && rig.s.camMode !== 'free';
-  const expo = BASE_EXPOSURE * Math.pow(2, misc.exposure) * weather.exposureAuto * (bp ? (weather.bpExposure ?? 1) : 1);
-  const clean = (k) => (hi && !userSet.has(k)) ? 0 : misc[k];
-  post.render(scene, rig.cam, { ao: misc.ao, bloom: misc.bloom * (0.6 + 0.9 * weather.nightness + 0.7 * weather.stage), exposure: expo, grain: clean('grain'), soft: clean('soft'), vignette: clean('vignette'), grade: bp ? (hi ? 0 : 0.35) : undefined, frame: frameNo++, bloomThreshold: 1.3 - 0.5 * weather.nightness });
+  const fed = hooks.beforeDraw ? hooks.beforeDraw(T) : false;
+  if (fed) renderer.shadowMap.autoUpdate = false;   // the feed pass just rendered the shadow map for this frame
+  drawView(rig.cam, hi);
+  if (fed) renderer.shadowMap.autoUpdate = true;
   lastRender.alpha = alpha;
 }
 
@@ -256,5 +279,6 @@ document.getElementById('hud').textContent = hudText();
 world.setLabels(misc.labels);
 if (world.groundReady) { await world.groundReady; renderFrame(0); }
 window.simReady = true;
-if (!MANUAL && (location.pathname.startsWith('/sim/') || q.get('link') === '1')) import('./applink.js').then(m => m.startLink(sim, q));
+if (!MANUAL && FEED) import('./feed.js').then(m => m.startFeed(sim, q, { THREE, scene, canvas, hooks, drawFeedView, W, H }));   // feed mode replaces the app link
+else if (!MANUAL && (location.pathname.startsWith('/sim/') || q.get('link') === '1')) import('./applink.js').then(m => m.startLink(sim, q));
 if (!MANUAL) requestAnimationFrame(frame);

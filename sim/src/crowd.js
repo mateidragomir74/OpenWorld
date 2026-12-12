@@ -41,6 +41,16 @@ function ptSeg(px, py, ax, ay, bx, by) {
   return Math.hypot(px - (ax + dx * t), py - (ay + dy * t));
 }
 
+// Smooth value noise in 0..1 (hashed lattice), used only by sites that define `organic` (see site.js); draws no random numbers.
+function hash2(seed, i, j) { let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(seed, 2246822519); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+function vnoise(seed, x, y) {
+  const i = Math.floor(x), j = Math.floor(y); let fx = x - i, fy = y - j; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+  const a = hash2(seed, i, j), b = hash2(seed, i + 1, j), c = hash2(seed, i, j + 1), d = hash2(seed, i + 1, j + 1);
+  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+}
+const fbm = (seed, x, y) => 0.62 * vnoise(seed, x, y) + 0.38 * vnoise(seed + 101, x * 2.7, y * 2.7);
+const sstep = (t) => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
+
 export class Crowd {
   constructor(opts = {}) {
     this.siteName = opts.site ?? 'default';   // 'default' or 'beachplease' (site.js)
@@ -75,6 +85,7 @@ export class Crowd {
     this.nvx = F(); this.nvy = F();
     this.stuck = F();   // seconds a walking person has not moved while the straight way to their goal is blocked
     this.qid = new Int16Array(CAP);   // quest this person was last offered (-1: none); see quest()
+    this.party = new Int32Array(CAP).fill(-1); this.partyUid = new Int32Array(CAP);   // friend group per slot, set by feed.js (a pure add-on: nothing here reads it); valid while partyUid[i] === uid[i]
     this.cgrid = null;
   }
 
@@ -87,6 +98,7 @@ export class Crowd {
     this.alive.fill(0); this.head.fill(-1); this.hi = 0; this.freeList = []; this.nextUid = 1;
     this.cnt = [0, 0, 0, 0, 0]; this.acc = 0; this.moveBudget = 0; this.flowRate = 0;
     this.quests = []; this.qdelta = [0, 0, 0, 0, 0]; this.qid.fill(-1);
+    this.extQuest = new Map(); this.questEvents = []; this.party.fill(-1); this.partyUid.fill(0);   // explicit-people quests (feed.js), see questOfferTo
     this._site(this.params.penW, this.params.penD);
     this._fields();
     this._normaliseTargets();
@@ -143,6 +155,7 @@ export class Crowd {
       return b;
     };
     const s = this.site;
+    this._org = s.organic || null; this._orgSeed = (this.seed * 2654435 + 17) | 0;   // organic crowd shapes (Beach, Please! only), see _orgBack
     const bb = s.backBox, sa = s.sitArea;
     this.blobs = [null, blobs(-s.penW / 2, s.pen[0][1], s.penW / 2, -1, s.blobCount[0], true), blobs(bb[0], bb[1], bb[2], bb[3], s.blobCount[1], true), null, null];
     this.sitBlobs = [];
@@ -220,17 +233,43 @@ export class Crowd {
     return Math.sqrt(best);
   }
 
+  // Organic crowd shapes (sites with an `organic` block): the back field gets ragged, unequal edges (each side retreats by its own noisy amount),
+  // a left/right tilt and thick and thin patches; the pen gets a side bias, a thin back corner and patches; side groups get clumps and empty ground.
+  // Pure functions of position and the seed: no random numbers are drawn, so no other stream moves.
+  _orgBack(x, y) {
+    const o = this._org.back, b = this.site.backBox, S = this._orgSeed;
+    const ret = (e, t) => e[0] + e[1] * fbm(S + e[2], t / o.scale, e[2]);
+    const m = sstep((x - (b[0] + ret(o.left, y))) / o.soft) * sstep(((b[2] - ret(o.right, y)) - x) / o.soft)
+      * sstep(((b[3] - ret(o.near, x)) - y) / o.soft) * sstep((y - (b[1] + ret(o.far, x))) / o.soft);
+    if (m <= 0) return 0;
+    const p = fbm(S + 7, x / o.patch[0], y / o.patch[1]);
+    return m * (o.lo + (o.hi - o.lo) * sstep((p - 0.25) / 0.5)) * (1 + o.tilt * x / (b[2] - b[0]) * 2);
+  }
+  _orgPen(x, y) {
+    const o = this._org.pen, S = this._orgSeed, hw = this.site.penW / 2, yb = this.site.pen[0][1];
+    const corner = 1 - o.cornerThin * Math.exp(-(((x - o.corner[0] * hw) / (o.cornerR[0] * hw)) ** 2 + ((y - (yb * o.corner[1])) / (o.cornerR[1] * -yb)) ** 2));
+    const p = fbm(S + 31, x / o.patch, y / o.patch);
+    return corner * (1 + o.tilt * x / hw) * (o.lo + (o.hi - o.lo) * sstep((p - 0.2) / 0.6));
+  }
+  _orgSide(x, y) {   // 0..1 acceptance for a loose-group person at (x, y)
+    const o = this._org.side, S = this._orgSeed;
+    const p = 0.65 * vnoise(S + 53, x / o.big, y / o.big) + 0.35 * vnoise(S + 59, x / o.small, y / o.small);
+    return o.lo + (1 - o.lo) * sstep((p - o.at) / o.span);
+  }
+
   _density(z, x, y) {   // placement weight in zone z, 0..~3
     const c = this.params.clump, s = this.site;
     if (z === ZONE.FRONT) {
       const f = (-1 - y) / s.penD;                      // 0 at the stage barrier, 1 at the rear
       let w = 0.45 + 1.7 * Math.pow(1 - f, 1.6);
+      if (this._org) w *= this._orgPen(x, y);
       let fld = 0; for (const b of this.blobs[1]) { const d2 = (x - b.x) ** 2 + (y - b.y) ** 2; fld += b.w * Math.exp(-d2 / (2 * b.s * b.s)); }
       return w * ((1 - c) + c * (0.25 + 1.3 * Math.min(1, fld)));
     }
     if (z === ZONE.BACK) {
       const b = s.backBox, f = (b[3] - y) / s.backH;
       let w = 0.7 + 0.8 * (1 - f);
+      if (this._org) { w *= this._orgBack(x, y); if (w <= 0) return 0; }
       if (s.backFenced) { const edge = Math.min(x - b[0], b[2] - x, y - b[1]); if (edge < 1.1) w += 1.0 * c; }   // rows along the barriers
       let fld = 0; for (const b of this.blobs[2]) { const d2 = (x - b.x) ** 2 + (y - b.y) ** 2; fld += b.w * Math.exp(-d2 / (2 * b.s * b.s)); }
       return w * ((1 - c) + c * (0.04 + 1.9 * Math.min(1, fld)));
@@ -246,12 +285,15 @@ export class Crowd {
     else {
       // side: pick a rect by area
       const SR = s.sideRects;
-      let tot = 0; for (const r of SR) tot += (r[2] - r[0]) * (r[3] - r[1]);
-      let u = rnd() * tot, k = 0; for (; k < SR.length - 1; k++) { const a = (SR[k][2] - SR[k][0]) * (SR[k][3] - SR[k][1]); if (u < a) break; u -= a; }
+      const sw = this._org ? this._org.side.rectWeights : null;   // organic: some rects hold more people than their area suggests
+      const aw = (k) => (SR[k][2] - SR[k][0]) * (SR[k][3] - SR[k][1]) * (sw ? sw[k] ?? 1 : 1);
+      let tot = 0; for (let k = 0; k < SR.length; k++) tot += aw(k);
+      let u = rnd() * tot, k = 0; for (; k < SR.length - 1; k++) { const a = aw(k); if (u < a) break; u -= a; }
       const r = SR[k];
-      for (let t = 0; t < 40; t++) {
+      for (let t = 0; t < (this._org ? 90 : 40); t++) {
         const x = r[0] + (r[2] - r[0]) * rnd(), y = r[1] + (r[3] - r[1]) * rnd();
         if (this._blockedPoint(x, y, 0.3) || this._insideSideForbidden(x, y) || this._nearQueue(x, y)) continue;
+        if (this._org && rnd() > this._orgSide(x, y)) continue;
         return { x, y, rect: k };
       }
       return { x: (r[0] + r[2]) / 2, y: (r[1] + r[3]) / 2, rect: k };
@@ -266,6 +308,7 @@ export class Crowd {
         else { x = x0 + (x1 - x0) * rnd(); y = y0 + (y1 - y0) * rnd(); if (rnd() * 3.2 > this._density(z, x, y)) continue; }
         if (x < x0 || x > x1 || y < y0 || y > y1) continue;
         if (this._blockedPoint(x, y, 0.28)) continue;
+        if (sit && this._org && z === ZONE.BACK && rnd() > this._orgBack(x, y)) continue;   // sitters keep to the ragged outline too
         ok = true;
       }
       if (!ok) continue;
@@ -528,7 +571,8 @@ export class Crowd {
       for (let i = 0; i < this.hi; i++) {
         if (!this.alive[i] || this.steward[i] || this.zone[i] !== src || (this.mode[i] !== MODE.SETTLED && this.mode[i] !== MODE.WANDER)) continue;
         if (src >= 3 && this.qslot[i] !== -1 && this.qslot[i] !== this.qOwner[src - 3].length - 1 && this.qOwner[src - 3][this.qslot[i] + 1] >= 0) continue;
-        const sc = Math.hypot(this.x[i] - anchor[0], this.y[i] - anchor[1]) + this.rnd() * 5;
+        let sc = (this._org && src === ZONE.BACK ? 0.5 * Math.abs(this.y[i] - anchor[1]) : Math.hypot(this.x[i] - anchor[0], this.y[i] - anchor[1])) + this.rnd() * 5;   // organic back: nearest rows first, whatever the x (a wide field is not emptied from its middle)
+        if (this._org && (src === ZONE.BACK || src === ZONE.FRONT)) sc += this._org.pickBias * (Math.min(1, (src === ZONE.BACK ? this._orgBack(this.hx[i], this.hy[i]) : this._orgPen(this.hx[i], this.hy[i])) / 1.2));   // people in thin patches leave first, so clumps and ragged edges survive a transfer
         if (sc < bs) { bs = sc; bi = i; }
       }
       if (bi < 0) { this.moveBudget = Math.min(this.moveBudget, 0); break; }
@@ -547,6 +591,7 @@ export class Crowd {
       for (const c of list) {
         if (c.quest) { this.history.push({ step: this.stepCount, quest: c.quest }); this._startQuest(c.quest); }
         else if (c.questCmd) { this.history.push({ step: this.stepCount, questCmd: c.questCmd }); this._questCmd(c.questCmd); }
+        else if (c.questExt) { this.history.push({ step: this.stepCount, questExt: c.questExt }); this._questExt(c.questExt); }
         else { this.history.push({ step: this.stepCount, params: c.params }); this._apply(c.params); }
       }
     }
@@ -688,9 +733,10 @@ export class Crowd {
 
   _pickWander(i) {
     const SR = this.site.sideRects, r = SR[this.aux[i]] || SR[0];
-    for (let t = 0; t < 20; t++) {
+    for (let t = 0; t < (this._org ? 60 : 20); t++) {
       const gx = r[0] + (r[2] - r[0]) * this.rnd(), gy = r[1] + (r[3] - r[1]) * this.rnd();
       if (this._blockedPoint(gx, gy, 0.3) || this._insideSideForbidden(gx, gy) || this._nearQueue(gx, gy)) continue;
+      if (this._org && this.rnd() > this._orgSide(gx, gy)) continue;
       if (this.segBlocked(this.x[i], this.y[i], gx, gy, 0.2)) continue;
       this._removeHome(i); this.hx[i] = gx; this.hy[i] = gy; this._insertHome(i); return;
     }
@@ -771,17 +817,18 @@ export class Crowd {
     if (!this.alive[i] || this.steward[i] || (this.mode[i] !== MODE.SETTLED && this.mode[i] !== MODE.WANDER)) return false;
     const id = this.qid[i]; if (id < 0) return true;
     const e = this.quests[id]?.entries.find(e => e.i === i && e.uid === this.uid[i]);
-    return !e || !(e.state === 'pending' || e.state === 'walking' || (e.state === 'arrived' && this.quests[id].toZ >= 3));   // arrived in a queue: still busy
+    return !e || !(e.state === 'pending' || e.state === 'yes' || e.state === 'walking' || (e.state === 'arrived' && this.quests[id].toZ >= 3));   // arrived in a queue: still busy
   }
   _questStep() {
     for (const q of this.quests) {
+      if (q.explicit) this._partyStep(q);
       for (const e of q.entries) {
         if (e.state !== 'pending' && e.state !== 'walking') continue;
         const i = e.i;
-        if (!this.alive[i] || this.uid[i] !== e.uid) { e.state = 'gone'; continue; }
+        if (!this.alive[i] || this.uid[i] !== e.uid) { const was = e.state; e.state = 'gone'; if (q.explicit && was === 'walking') this._qEvent(q, e, 'gone'); continue; }
         if (e.state === 'walking') {
-          if (this.zone[i] !== q.toZ) { e.state = 'gone'; this.qid[i] = -1; continue; }
-          if (this.mode[i] === MODE.SETTLED && this.delay[i] <= 0 && Math.hypot(this.x[i] - this.hx[i], this.y[i] - this.hy[i]) < 0.6) { e.state = 'arrived'; e.t_arrived = this.time; }
+          if (this.zone[i] !== q.toZ) { e.state = 'gone'; this.qid[i] = -1; if (q.explicit) this._qEvent(q, e, 'gone'); continue; }
+          if (this.mode[i] === MODE.SETTLED && this.delay[i] <= 0 && Math.hypot(this.x[i] - this.hx[i], this.y[i] - this.hy[i]) < 0.6) { e.state = 'arrived'; e.t_arrived = this.time; if (q.explicit) this._qEvent(q, e, 'arrived'); }
           continue;
         }
         if (q.external || this.time < e.at) continue;   // external: the app decides (questAccept / questClose)
@@ -832,9 +879,106 @@ export class Crowd {
     const q = this.quests[this.qid[i]], e = q && q.toZ === z && q.entries.find(e => e.i === i && e.uid === this.uid[i]);
     this.qid[i] = -1;
     if (!e || (e.state !== 'walking' && e.state !== 'arrived')) return;
-    if (e.state === 'walking') e.t_arrived = this.time;
+    if (e.state === 'walking') { e.t_arrived = this.time; if (q.explicit) this._qEvent(q, e, 'arrived'); }
     e.state = 'served'; e.t_served = this.time;
     this.qdelta[z]--; this._normaliseTargets();   // sendTo(SIDE) follows: the bar target and count drop together, the sides gain one
+  }
+  // Explicit-people quests (feed.js): the app names WHO is offered a quest (by uid) and people decide party by party.
+  //   questOfferTo(appId, {from, to, uids, name}): offer the quest to exactly these people (one internal external quest per appId,
+  //     reused by later offers; people who are gone, stewards or already busy with a quest are skipped).
+  //   A party (everyone offered the same quest who shares crowd.party) decides as a unit after an exponential delay (mean 12 s of
+  //   sim time): one draw against the mean of the members' own chance (taste x walk). A yes does NOT walk yet: it queues an
+  //   {type: 'accept', quest, party, uids} event for the app. questGo(appId, uids): the app said yes, these people walk
+  //   (same start delay for the party; 8% of parties never go and report 'gone' after about 20 s). questStandDown: the app refused.
+  //   questEnd(appId): everyone still deciding (or waiting for the app) stands down; walkers keep going.
+  //   Events {type: 'accept'|'arrived'|'gone', quest, ...} are collected for drainQuestEvents(). All draws come from the quest's
+  //   own stream, so a run without these calls is untouched.
+  questOfferTo(appId, o = {}) {   // applied at the next step boundary, like quest()
+    for (const k of ['from', 'to']) if (!ZONE_NAMES.includes(o[k])) throw new Error(`quest ${k} must be one of ${ZONE_NAMES.join(', ')}`);
+    this.pending.push({ step: this.stepCount, questExt: { op: 'offer', appId: String(appId), from: o.from, to: o.to, uids: [...(o.uids || [])], name: o.name || '' } });
+  }
+  questGo(appId, uids) { this.pending.push({ step: this.stepCount, questExt: { op: 'go', appId: String(appId), uids: [...uids] } }); }
+  questStandDown(appId, uids) { this.pending.push({ step: this.stepCount, questExt: { op: 'down', appId: String(appId), uids: [...uids] } }); }
+  questEnd(appId) { this.pending.push({ step: this.stepCount, questExt: { op: 'end', appId: String(appId) } }); }
+  drainQuestEvents() { const e = this.questEvents; this.questEvents = []; return e; }
+  _qEvent(q, e, type) {
+    if (e.sent === type || (type === 'gone' && e.sent === 'arrived')) return;
+    e.sent = type; this.questEvents.push({ type, quest: q.appId, pid: e.uid });
+  }
+  _slotOfUid(uid) { for (let i = 0; i < this.hi; i++) if (this.alive[i] && this.uid[i] === uid) return i; return -1; }
+  _questExt(c) {
+    let q = this.extQuest.get(c.appId);
+    if (c.op === 'offer') {
+      if (!q) {
+        const id = this.quests.length, r = mulberry32((this.seed * 2654435761 + (id + 1) * 40503) >>> 0);
+        q = { id, from: c.from, to: c.to, offered: 0, appeal: 0.5, decide_s: 12, noShow: 0.08, slots: 1e9, name: c.name, external: true, explicit: true, appId: c.appId,
+          fromZ: ZONE_NAMES.indexOf(c.from), toZ: ZONE_NAMES.indexOf(c.to), t0: this.time, entries: [], accepted: 0, r, closed: false, parties: new Map() };
+        this.quests.push(q); this.extQuest.set(c.appId, q);
+      }
+      if (q.closed) return;
+      const poly = this.zonePolys[q.toZ]; let ax = this.site.questAnchor[0], ay = this.site.questAnchor[1];
+      if (poly) { ax = 0; ay = 0; for (const p of poly) { ax += p[0]; ay += p[1]; } ax /= poly.length; ay /= poly.length; }
+      const slot = new Map(); for (const u of c.uids) slot.set(u, -1);
+      for (let i = 0; i < this.hi; i++) if (this.alive[i] && slot.has(this.uid[i])) slot.set(this.uid[i], i);
+      const r = q.r;
+      for (const uid of c.uids) {
+        const i = slot.get(uid); if (i === undefined || i < 0 || !this._questFree(i) || q.entries.some(e => e.uid === uid)) continue;
+        const d = Math.hypot(this.x[i] - ax, this.y[i] - ay), taste = 0.5 + r(), walk = Math.max(0.4, Math.min(1, 1 - 0.6 * d / 75));
+        const pid = this.partyUid[i] === uid && this.party[i] >= 0 ? this.party[i] : -uid;   // an unassigned person is a party of one
+        let pa = q.parties.get(pid);
+        if (pa && pa.state !== 'pending') { pa.state = 'pending'; pa.at = this.time + 1 - Math.log(1 - r()) * (q.decide_s - 1); pa.roll = r(); }   // a later offer to a party that already decided: it decides again
+        if (!pa) { pa = { id: pid, at: this.time + 1 - Math.log(1 - r()) * (q.decide_s - 1), roll: r(), noshow: r() < q.noShow, delay: 0.3 + r() * 1.5, state: 'pending', goneAt: 0 }; q.parties.set(pid, pa); }
+        q.entries.push({ i, uid, p: Math.min(0.95, q.appeal * taste * walk), at: pa.at, roll: 0, noshow: false, state: 'pending', party: pid });
+        q.offered++; this.qid[i] = q.id;
+      }
+      return;
+    }
+    if (!q) return;
+    if (c.op === 'end') {
+      q.closed = true;
+      for (const e of q.entries) if (e.state === 'pending' || e.state === 'yes') this._standDown(q, e);
+      this.questEvents = this.questEvents.filter(e => !(e.type === 'accept' && e.quest === q.appId));   // a yes the app has not heard yet is withdrawn
+      return;
+    }
+    const want = new Set(c.uids);
+    for (const e of q.entries) {
+      if (!want.has(e.uid)) continue;
+      if (c.op === 'down') { if (e.state === 'pending' || e.state === 'yes') this._standDown(q, e); continue; }
+      if (e.state !== 'yes') continue;   // go: only people who said yes and waited for the app
+      const i = e.i, pa = q.parties.get(e.party); e.t_decided = e.t_decided ?? this.time;
+      if (!this.alive[i] || this.uid[i] !== e.uid || (this.mode[i] !== MODE.SETTLED && this.mode[i] !== MODE.WANDER)) { e.state = 'gone'; if (this.alive[i] && this.uid[i] === e.uid) this.qid[i] = -1; this._qEvent(q, e, 'gone'); continue; }
+      if (q.toZ >= 3 && this.tgt[q.toZ] >= this.site.queues[q.toZ - 3].slots.length) { e.state = 'full'; this.qid[i] = -1; this._qEvent(q, e, 'gone'); continue; }
+      if (pa.noshow) { e.state = 'noshow'; this.qid[i] = -1; if (!pa.goneAt) pa.goneAt = this.time + 20; continue; }   // said yes, never goes: 'gone' after 20 s (_partyStep)
+      q.accepted++;
+      this.qdelta[this.zone[i]]--; this.qdelta[q.toZ]++; this._normaliseTargets();
+      this.sendTo(i, q.toZ, pa.delay);
+      e.state = 'walking';
+    }
+  }
+  _standDown(q, e) { e.state = 'declined'; e.t_decided = this.time; if (this.alive[e.i] && this.uid[e.i] === e.uid && this.qid[e.i] === q.id) this.qid[e.i] = -1; }
+  _partyStep(q) {   // parties whose time has come decide as a unit; no-show parties report 'gone'
+    for (const pa of q.parties.values()) {
+      if (pa.state === 'pending' && this.time >= pa.at && !q.closed) {
+        const mem = [];
+        for (const e of q.entries) {
+          if (e.party !== pa.id || e.state !== 'pending') continue;
+          const i = e.i;
+          if (!this.alive[i] || this.uid[i] !== e.uid || (this.mode[i] !== MODE.SETTLED && this.mode[i] !== MODE.WANDER)) { e.state = 'gone'; if (this.alive[i] && this.uid[i] === e.uid) this.qid[i] = -1; continue; }
+          mem.push(e);
+        }
+        pa.state = 'done';
+        if (!mem.length) continue;
+        let p = 0; for (const e of mem) p += e.p; p /= mem.length;
+        if (pa.roll < p) {
+          pa.state = 'yes'; for (const e of mem) { e.state = 'yes'; e.t_decided = this.time; }
+          this.questEvents.push({ type: 'accept', quest: q.appId, party: pa.id < 0 ? -pa.id : pa.id, uids: mem.map(e => e.uid) });
+        } else for (const e of mem) { e.state = 'declined'; e.t_decided = this.time; this.qid[e.i] = -1; }
+      }
+      if (pa.goneAt && this.time >= pa.goneAt) {
+        pa.goneAt = 0;
+        for (const e of q.entries) if (e.party === pa.id && e.state === 'noshow') this._qEvent(q, e, 'gone');
+      }
+    }
   }
   questStatus() {
     return this.quests.map(q => {

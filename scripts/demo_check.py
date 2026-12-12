@@ -3,7 +3,7 @@
   .venv/Scripts/python.exe scripts/demo_check.py <organizer_token> <join_token> [clip.mp4] [base_url]
 
 Start the server first (with the camera, so the crowded zone comes from the video):
-  .venv/Scripts/python.exe -m app.server --port 8765 --speed 10 --llm
+  .venv/Scripts/python.exe -m app.server --port 8765 --speed 10 --llm --site default
 Writes data/demo_check.json. Exit code 0 only if every step passed.
 """
 import json

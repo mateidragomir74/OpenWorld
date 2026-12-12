@@ -29,7 +29,6 @@ OFFER_FACTOR = {"narrow": 2, "wide": 3}  # never offer to more than slots x fact
 KEY_GAP_S = 60.0           # pause before the same trigger can draft again after a close
 REJECT_BLOCK_S = 300.0     # pause before the same trigger can draft again after an organizer reject
 MIN_SPONSOR_SLOTS = 5      # a sponsor funds a quest only if its budget covers at least this many visitors
-MAIN_ZONE, DECK_ZONE = "main_front", "side_deck"
 GO_KINDS = ("bar", "food", "sponsor")  # destinations that have a wristband terminal
 REVOKING_REASONS = ("dest_filling",)   # closes that also cancel accepted-but-not-arrived fans
 
@@ -42,6 +41,7 @@ class QuestEngine:
         self.autopilot: bool = bool(org.get("autopilot", False))
         self.nightly_budget: float = float(org.get("nightly_budget", 0.0))
         self._template = TemplateDrafter()
+        self.sensor_hook = None   # optional callable -> {zone_id: {camera, beacon, taps_per_min, source}} (see _inputs)
         self._seq = 0
         self._reset_state()
 
@@ -258,7 +258,7 @@ class QuestEngine:
         if cooldown:
             fan.cooldown_until = max(fan.cooldown_until, now + self.th["cooldown_s"])
         ev.append({"type": "quest_slot_released", "t": now, "quest_id": q.id, "fan_id": fan_id, "reason": reason,
-                   "simulated": fan.kind == "sim"})
+                   "simulated": fan.kind != "phone"})
 
     def _expire_holders(self, now: float, ev: list[dict]) -> None:
         for q in self.world.quests.values():
@@ -304,7 +304,7 @@ class QuestEngine:
             if q.status == "draft":
                 if not self._is_self_quest(q) and w.fill(q.dest_zone) >= th["dest_limit"]:
                     self._reject_draft(q, "dest_filling", ev)
-                elif self._is_crowd_quest(q) and w.fill(q.source_zone) <= th["cleared"]:
+                elif self._is_crowd_quest(q) and w.fill(q.source_zone) <= w.cleared_at(q.source_zone):
                     self._reject_draft(q, "source_cleared", ev)
                 elif q.set_id and self._stale_set_draft(q, now):
                     self._reject_draft(q, "expired", ev)
@@ -314,7 +314,7 @@ class QuestEngine:
                     reason = "dest_filling"
                 elif now >= q.approved_at + q.offer_window_s:
                     reason = "expired"
-                elif self._is_crowd_quest(q) and w.fill(q.source_zone) <= th["cleared"]:
+                elif self._is_crowd_quest(q) and w.fill(q.source_zone) <= w.cleared_at(q.source_zone):
                     reason = "source_cleared"
                 elif q.reward.cost > 0 and self._headroom(q) < q.reward.cost:
                     reason = "budget"
@@ -375,17 +375,18 @@ class QuestEngine:
         # go quests and the dispersal angle: a crowded source
         for src, z in w.zones.items():
             f = w.fill(src)
-            if f < th["crowded"]:
+            if f < w.crowded_at(src):
                 continue
-            excess = max(1, w.occupancy(src) - int(th["cleared"] * z.capacity))
+            excess = max(1, w.occupancy(src) - int(w.cleared_at(src) * z.capacity))
             trig = {"type": "crowded", "source_fill": round(f, 3)}
             if free(self._key(src, "go", None)):
                 opts = self._go_menu(src)
                 if opts:
                     draft("go", None, "tap", src, opts, excess, trig)
-            if src == MAIN_ZONE and DECK_ZONE in w.zones and free(self._key(src, "film", "dispersal_angle")) \
-                    and w.fill(DECK_ZONE) <= th["dest_available"] and w.walk_minutes(src, DECK_ZONE) <= th["max_walk_min"]:
-                o = self._dest_option(DECK_ZONE, src, "dispersal_angle", "clip")
+            deck = w.role("deck")
+            if src == w.role("main") and deck in w.zones and free(self._key(src, "film", "dispersal_angle")) \
+                    and w.fill(deck) <= th["dest_available"] and w.walk_minutes(src, deck) <= th["max_walk_min"]:
+                o = self._dest_option(deck, src, "dispersal_angle", "clip")
                 if o:
                     draft("film", "dispersal_angle", "clip", src, [o], excess, trig)
 
@@ -431,6 +432,21 @@ class QuestEngine:
                         draft("film", "drop_your_clip", "clip", zid, [o], DROP_SLOTS,
                               {"type": "set_ended", "set_id": s["id"], "ended_s_ago": now - end}, set_=s)
 
+    def _inputs(self) -> list[dict]:
+        """What each zone's numbers are, and where they come from, for the drafter (and its prompt). `sensor_hook` (set by the
+        backend) adds the camera / beacon / feed readings it holds; without it zones read from the app's own simulation."""
+        w = self.world
+        extra = self.sensor_hook() if self.sensor_hook else {}
+        out = []
+        for zid, z in w.zones.items():
+            rate = self.taps.rate(zid) if self.taps is not None and z.terminals else None
+            d = {"zone_id": zid, "name": z.name, "per_m2": w.per_m2(zid), "fill": round(w.fill(zid), 3), "camera": None,
+                 "beacon": None, "taps_per_min": round(float(rate), 2) if rate is not None else None,
+                 "source": "camera" if zid in w.camera_driven else "simulated"}
+            d.update(extra.get(zid, {}))
+            out.append(d)
+        return out
+
     def _taste_groups(self, source: str, only: list[str] | None) -> dict[str, int]:
         counts: dict[str, int] = {}
         for fid in self.world._by_zone[source]:
@@ -454,6 +470,7 @@ class QuestEngine:
             "artist": set_["artist"] if set_ else next((s["artist"] for s in w.timetable if s["zone_id"] == source
                                                         and w.set_window(s)[0] <= now < w.set_window(s)[1]), None),
             "thresholds": dict(self.th),
+            "inputs": self._inputs(),
         }
         def pick(o: dict | None) -> dict | None:
             if not isinstance(o, dict):
@@ -580,7 +597,7 @@ class QuestEngine:
         if not self._is_self_quest(q) and w.fill(q.dest_zone) >= th["dest_limit"]:
             self._reject_draft(q, "dest_filling", ev)
             return {"ok": False, "reason": "dest_filling", "events": ev}
-        if self._is_crowd_quest(q) and w.fill(q.source_zone) <= th["cleared"]:
+        if self._is_crowd_quest(q) and w.fill(q.source_zone) <= w.cleared_at(q.source_zone):
             self._reject_draft(q, "source_cleared", ev)
             return {"ok": False, "reason": "source_cleared", "events": ev}
         ceiling = self._ceiling(q.dest_zone, q.film_type)
@@ -662,6 +679,8 @@ class QuestEngine:
                 if fid in q.offered_to:
                     continue
                 f = w.fans[fid]
+                if f.kind == ("sim" if w.feed_live else "beacon"):   # the feed's people answer while it is live, the app's own otherwise
+                    continue
                 if f.active_quest_id is not None or f.cooldown_until > now:
                     continue
                 if allowed is not None and not allowed.intersection(f.tastes):
@@ -669,11 +688,40 @@ class QuestEngine:
                 pool.append(fid)
             if not pool:
                 continue
-            for fid in self.rng.sample(pool, min(int(th["offer_batch"]), room, len(pool))):
+            budget = min(int(th["offer_batch"]), room)
+            if w.feed_live:
+                chosen = self._pick_parties(q, pool, budget)
+            else:
+                chosen = self.rng.sample(pool, min(budget, len(pool)))
+            for fid in chosen:
                 q.offered_to.add(fid)
                 q.offer_order.append(fid)
                 ev.append({"type": "quest_offered", "t": now, "quest_id": q.id, "fan_id": fid,
-                           "simulated": w.fans[fid].kind == "sim"})
+                           "simulated": w.fans[fid].kind != "phone"})
+
+    def _pick_parties(self, q: Quest, pool: list[str], budget: int) -> list[str]:
+        """Feed fans are offered a quest party by party: a party is offered whole or not at all, a party bigger than the
+        remaining budget is skipped. Parties are visited in the usual random order of their first member."""
+        w = self.world
+        eligible = set(pool)
+        parties: dict = {}
+        for fid in pool:
+            f = w.fans[fid]
+            parties.setdefault(f.party if f.party is not None else ("solo", fid), []).append(fid)
+        leaders = [m[0] for m in parties.values()]
+        blocked = {w.fans[g].party for g in w._by_zone[q.source_zone]
+                   if w.fans[g].kind == "beacon" and w.fans[g].party is not None and g not in eligible and g not in q.offered_to}
+        out: list[str] = []
+        for lead in self.rng.sample(leaders, len(leaders)):
+            f = w.fans[lead]
+            members = parties[f.party if f.party is not None else ("solo", lead)]
+            # a party member of the same party in this zone who cannot be offered (busy, on cooldown) keeps the party out
+            if f.party in blocked:
+                continue
+            if len(members) > budget - len(out):
+                continue
+            out.extend(members)
+        return out
 
     def offers_for(self, fan_id: str) -> list[dict]:
         """Open offers (and the quest the fan is currently on) for one fan, with taste-matched copy."""
@@ -735,7 +783,7 @@ class QuestEngine:
             return self._refuse("full")
         # keep the last few slots for real phones, so a person who joins late still finds room
         reserve = min(int(th.get("phone_reserve_slots", 0)), q.slots // 2)
-        if fan.kind == "sim" and reserve and len(q.accepted) >= q.slots - reserve:
+        if fan.kind != "phone" and reserve and len(q.accepted) >= q.slots - reserve:
             return self._refuse("held_for_phones")
         if not self._is_self_quest(q) and w.fill(q.dest_zone) >= th["dest_limit"]:
             return self._refuse("dest_filling")
@@ -747,7 +795,7 @@ class QuestEngine:
         fan.active_quest_id = q.id
         fan.reward_pref.setdefault(q.reward.kind, [1.0, 1.0])[0] += 1
         ev = [{"type": "quest_accepted", "t": now, "quest_id": q.id, "fan_id": fan_id, "slots_taken": len(q.accepted),
-               "slots": q.slots, "simulated": fan.kind == "sim"}]
+               "slots": q.slots, "simulated": fan.kind != "phone"}]
         if len(q.accepted) >= q.slots:
             self._close(q, "filled", ev)
         return {"ok": True, "reason": None, "deadline": now + q.time_limit_s, "reward": q.reward.label, "events": ev}
@@ -794,13 +842,16 @@ class QuestEngine:
             led["clips" if q.proof == "clip" else "visitors"] += 1
         fan.active_quest_id = None
         fan.cooldown_until = now + th["cooldown_s"]
-        if fan.zone_id != q.dest_zone:
+        walked = fan.zone_id != q.dest_zone
+        if walked:
             w.move(fan_id, q.dest_zone)
+        # a wristband-beacon fan may already be placed at the destination by its receiver before the arrival is reported
+        if walked or (fan.kind == "beacon" and q.source_zone != q.dest_zone):
             self.people_moved += 1
             self._moved[q.source_zone] = self._moved.get(q.source_zone, 0) + 1
         self._completions[fan_id] = self._completions.get(fan_id, 0) + 1
         fan.level = 1 + self._completions[fan_id] // 2
-        sim = fan.kind == "sim"
+        sim = fan.kind != "phone"
         ev.append({"type": "quest_completed", "t": now, "quest_id": q.id, "fan_id": fan_id, "reward": tier.label,
                    "cost": tier.cost, "simulated": sim})
         if q.proof == "tap" and self.taps is not None:

@@ -9,7 +9,7 @@ does the presenter have to wait for the app.
   .venv/Scripts/python.exe scripts/timed_pitch.py <organizer_token> <join_token> <clip.mp4> [base_url] [words_per_minute]
 
 Start the server first (camera and model wording on, demo speed):
-  .venv/Scripts/python.exe -m app.server --port 8766 --speed 10 --llm
+  .venv/Scripts/python.exe -m app.server --port 8766 --speed 10 --llm --site default
 or run all three rehearsals with `bash scripts/timed_pitch.sh`. Appends to data/work/timed_pitch.jsonl.
 The narration below is a DRAFT written to be timed, not the team's final wording.
 """

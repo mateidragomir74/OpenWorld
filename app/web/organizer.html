@@ -12,7 +12,7 @@
     <div class="clock" id="clock">--:--</div>
     <div class="brand-text">
       <div class="fest" id="festival">Festival</div>
-      <div class="sub"><span id="speed">night clock</span><span id="modeflag" class="modeflag" hidden>demo data</span><a class="modeflag" href="/sim/" target="_blank" rel="noopener" title="Simulated 3D crowd that follows the quests you approve">3D crowd</a></div>
+      <div class="sub"><span id="modeflag" class="modeflag" hidden>demo data</span></div>
     </div>
   </div>
   <div class="autopilot" id="autopilot">
@@ -27,60 +27,93 @@
 
 <main class="grid">
   <aside class="col left">
-    <section class="panel camera">
-      <div class="phead"><h2>Camera</h2><span id="cam-chip"></span></div>
-      <div class="camview" id="camview"></div>
-      <ul class="areas" id="areas"></ul>
+    <section class="panel sees" id="sees" aria-labelledby="sees-title">
+      <div class="phead"><h2 id="sees-title">What the computer sees</h2></div>
+      <div class="feedoff" id="feed-off" hidden>
+        <p class="fo-title">The festival simulation is not connected.</p>
+        <button class="btn primary" id="sim-start" type="button">Start the festival simulation</button>
+        <p class="fo-note">Keep that window visible: it is the festival's camera.</p>
+        <p class="fo-note warn" id="sim-blocked" hidden>The window was blocked. Allow pop-ups for this page and try again.</p>
+      </div>
+      <div id="sees-body">
+        <div class="camview" id="camview"></div>
+        <div class="camcap"><span id="cam-cap">Camera</span><span id="cam-chip"></span></div>
+        <div class="subh">Areas</div>
+        <div id="areas"></div>
+        <div id="bars-block">
+          <div class="subh" id="bars-title">Bars &middot; taps per minute</div>
+          <ul id="bars" class="bars"></ul>
+        </div>
+        <div id="taps-block">
+          <div class="subh">Wristband taps <span class="chip sim" title="Simulated number, not measured">SIM</span></div>
+          <ul id="tapfeed"></ul>
+        </div>
+      </div>
     </section>
-    <section class="panel gps" id="gps-panel" hidden>
-      <div class="phead"><h2>App GPS (simulated replay)</h2><span class="chip sim" title="Simulated number, not measured">SIM</span></div>
-      <div class="gps-run" id="gps-run"></div>
-      <ul class="areas" id="gps-areas"></ul>
-    </section>
-    <section class="panel taps">
-      <div class="phead"><h2>Wristband taps</h2><span class="chip sim" title="Simulated number, not measured">SIM</span></div>
-      <ul id="tapfeed"></ul>
-    </section>
-    <section class="panel join">
-      <img id="qr" alt="QR code to join as a fan" width="112" height="112">
-      <div class="join-text">
-        <div class="join-title">Join as a fan</div>
-        <div class="join-sub" id="joined">Scan with your phone</div>
-        <details class="demo" id="demo">
-          <summary>Demo controls</summary>
+  </aside>
+
+  <section class="col centre" id="centre">
+    <div class="mapbox">
+      <svg id="map" viewBox="0 0 1000 600" role="img" aria-label="Festival map with crowd levels"></svg>
+      <div id="hm" class="hm" hidden role="img" aria-label="Festival heat map: people per area"></div>
+    </div>
+    <div class="mapfoot">
+      <div class="maplegend">
+        <span class="lg flat"><i style="background:var(--calm)"></i>Calm</span>
+        <span class="lg flat"><i style="background:var(--busy)"></i>Busy</span>
+        <span class="lg flat"><i style="background:var(--alarm)"></i>Crowded</span>
+        <span class="lg heat">fewer people<i class="ramp"></i>packed</span>
+        <span class="lg dots"><i class="dot"></i>Fans on a quest</span>
+        <span class="lg" id="lg-src"></span>
+      </div>
+      <button class="morebtn" id="more-btn" type="button" aria-expanded="false" aria-controls="drawer"><span class="mchev" aria-hidden="true"></span>More</button>
+    </div>
+
+    <section class="drawer" id="drawer" aria-label="More: demo controls, join code, numbers, trend and finished quests" hidden>
+      <div class="dsec" id="demo-sec">
+        <h3>Demo controls</h3>
+        <div class="demo" id="demo">
           <div class="demo-btns">
             <button data-sc="surge_main">Surge at main stage</button>
             <button data-sc="bar_nord_idle">Bar Nord goes idle</button>
             <button data-sc="set_ends">Main set ends</button>
             <button data-sc="small_set_soon">Small-stage set soon</button>
             <button data-sc="reset" class="danger">Reset</button>
-            <div class="demo-links" id="demo-links"><a href="/artist" target="_blank" rel="noopener">Artist morning pack</a><a href="/soundcheck" target="_blank" rel="noopener">Sound check</a></div>
           </div>
-        </details>
+          <div class="demo-links" id="demo-links"><a href="/artist" target="_blank" rel="noopener">Artist morning pack</a><a href="/soundcheck" target="_blank" rel="noopener">Sound check</a></div>
+        </div>
+      </div>
+      <div class="dsec join" id="join-sec">
+        <h3>Join as a fan</h3>
+        <div class="joinrow">
+          <img id="qr" alt="QR code to join as a fan" width="112" height="112">
+          <div class="join-sub" id="joined">Scan with your phone</div>
+        </div>
+      </div>
+      <div class="dsec" id="nums-sec">
+        <h3>Numbers</h3>
+        <div class="moreline"><span id="speed">Night clock</span> <a class="modeflag" href="/sim/" target="_blank" rel="noopener" title="Simulated 3D crowd that follows the quests you approve">3D crowd</a></div>
+        <div class="moreline" id="budget"></div>
+        <div class="more-stats" id="counters-more"></div>
+      </div>
+      <div class="dsec wide trendsec">
+        <div class="phead"><h3 id="trend-title">Crowd level</h3><span id="trend-chip"></span></div>
+        <svg id="trend" viewBox="0 0 600 150" preserveAspectRatio="none"></svg>
+      </div>
+      <div class="dsec sets">
+        <h3>On stage</h3>
+        <ul id="timetable"></ul>
+      </div>
+      <div class="dsec" id="closed-sec">
+        <h3 class="qsec" id="s-c">Finished quests</h3>
+        <div id="l-c" class="list"></div>
+      </div>
+      <div class="dsec gps" id="gps-panel" hidden>
+        <div class="phead"><h3>App GPS (simulated replay)</h3><span class="chip sim" title="Simulated number, not measured">SIM</span></div>
+        <div class="gps-run" id="gps-run"></div>
+        <ul class="areas" id="gps-areas"></ul>
       </div>
     </section>
-  </aside>
-
-  <section class="col centre">
-    <div class="mapwrap">
-      <svg id="map" viewBox="10 44 980 530" role="img" aria-label="Festival map with crowd levels"></svg>
-      <div class="maplegend">
-        <span class="lg"><i style="background:var(--calm)"></i>Calm</span>
-        <span class="lg"><i style="background:var(--busy)"></i>Busy</span>
-        <span class="lg"><i style="background:var(--alarm)"></i>Crowded, 85% and up</span>
-        <span class="lg dots"><i class="dot"></i>Fans walking a quest <span class="chip sim">SIM</span></span>
-      </div>
-    </div>
-    <div class="strip">
-      <section class="panel trend">
-        <div class="phead"><h2 id="trend-title">Crowd level</h2><span id="trend-chip"></span></div>
-        <svg id="trend" viewBox="0 0 600 150" preserveAspectRatio="none"></svg>
-      </section>
-      <section class="panel sets">
-        <div class="phead"><h2>On stage</h2></div>
-        <ul id="timetable"></ul>
-      </section>
-    </div>
   </section>
 
   <aside class="col right">
