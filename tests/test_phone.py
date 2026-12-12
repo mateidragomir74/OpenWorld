@@ -1,4 +1,4 @@
-"""Organizer test phone (/phone): stand a phone fan in an area, ask that area to disperse, the phone gets the offer."""
+"""Organizer test phone (/phonesim): stand a phone fan in an area, ask that area to disperse, the phone gets the offer."""
 from __future__ import annotations
 
 import pytest
@@ -19,7 +19,7 @@ def make(tmp_path, **kw):
 def test_phone_routes_need_the_organizer_token(tmp_path):
     app, _ = make(tmp_path)
     anon = TestClient(app)
-    assert anon.get("/phone").status_code == 401
+    assert anon.get("/phonesim").status_code == 401
     assert anon.post("/api/phone/join", json={}).status_code == 401
     assert anon.post("/api/phone/x/zone/main_front").status_code == 401
 
