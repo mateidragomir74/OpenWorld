@@ -79,14 +79,14 @@ export class Weather {
     const pos = w.lampPos;
     this.spotGroup = new THREE.Group(); this.scene.add(this.spotGroup);
     for (let k = 0; k < pos.length; k++) {
-      const sl = new THREE.SpotLight(0xffffff, 0, 60, 0.28, 0.65, 2); sl.castShadow = false;
+      const sl = new THREE.SpotLight(0xffffff, 0, w.lampDist ?? 60, 0.28, 0.65, 2); sl.castShadow = false;
       const [x, y, z] = pos[k]; sl.position.set(x, z, -y); sl.target.position.set(x, 0, -y + 10);
       this.spotGroup.add(sl); this.spotGroup.add(sl.target);
       const bm = new THREE.ShaderMaterial({ uniforms: { uColor: { value: new THREE.Color(1, 1, 1) }, uAlpha: { value: 0 } }, vertexShader: BEAM_VS, fragmentShader: BEAM_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.FrontSide, fog: false });
       const beam = new THREE.Mesh(geo, bm); beam.frustumCulled = false; beam.renderOrder = 5; beam.layers.set(2); this.spotGroup.add(beam);
       this.spots.push({ light: sl, beam, home: new THREE.Vector3(x, z, -y), k });
     }
-    this.ledLight = new THREE.PointLight(0xff80c0, 0, 60, 2); this.ledLight.position.set(0, 4.5, -8.0); this.scene.add(this.ledLight);
+    this.ledLight = new THREE.PointLight(0xff80c0, 0, w.ledLightDist ?? 60, 2); this.ledLight.position.set(...(w.ledLightPos ?? [0, 4.5, -8.0])); this.scene.add(this.ledLight);
   }
 
   // ------------------------------------------------------------------ rain
@@ -122,7 +122,8 @@ export class Weather {
     const grey = L(0.2, 0.55, day) * 0.9;
     const cl = Math.min(1, cloud);
     zen = lerpC(zen, [grey * 0.85, grey * 0.9, grey], cl * 0.85); hor = lerpC(hor, [grey * 1.05, grey * 1.07, grey * 1.1], cl * 0.7);
-    const hz = Math.min(1, haze);
+    const hz = Math.min(1, haze * (this.world.hazeScale ?? 1));
+    this.bpExposure = this.world.exposureBoost ?? 1;
     const hazeCol = [L(0.62, 0.45, 1 - day) * (0.8 + 0.2 * day), L(0.66, 0.46, 1 - day) * (0.8 + 0.2 * day), L(0.68, 0.5, 1 - day) * (0.85 + 0.15 * day)];
     hor = lerpC(hor, lerpC(hor, hazeCol, 0.6), hz * 0.7); zen = lerpC(zen, lerpC(zen, hazeCol, 0.5), hz * 0.35);
     const fogCol = hor.map(v => v * 0.96);
@@ -150,13 +151,13 @@ export class Weather {
     const ramp = 1 - THREE.MathUtils.smoothstep(e, -4, 8);   // 0 in daylight, 1 once the sun is low
     this.stage = Math.max(s.stageLights, ramp * 0.9);
     this.exposureAuto = L(1.0, 1.7, night) * L(1.0, 1.15, cl);
-    this.ledLight.intensity = 60 * this.stage;
+    this.ledLight.intensity = 60 * this.stage * (this.world.ledLightGain ?? 1);
     // ground and sea response to wetness
     const w = this.world, gm = w.groundMat;
     gm.roughness = L(0.97, 0.32, this.wet); gm.color.copy(w.groundBase.color).multiplyScalar(L(1.0, 0.58, this.wet));
-    w.outerMat.color.set('#bda57c').multiplyScalar(L(1.0, 0.62, this.wet)); w.wetMat.color.set('#8f8571').multiplyScalar(L(1, 0.7, this.wet));
-    w.seaMat.color.set('#93b3b6').lerp(new THREE.Color('#6d8588'), cl * 0.6);
-    w.ledMat.uniforms.uGain.value = L(2.2, 3.2, night);
+    w.outerMat.color.set(w.outerBase ?? '#bda57c').multiplyScalar(L(1.0, 0.62, this.wet)); w.wetMat.color.set(w.wetBase ?? '#8f8571').multiplyScalar(L(1, 0.7, this.wet));
+    w.seaMat.color.set(w.seaBase ?? '#93b3b6').lerp(new THREE.Color(w.seaDark ?? '#6d8588'), cl * 0.6);
+    w.ledMat.uniforms.uGain.value = L(2.2, 3.2, night) * (w.ledGainScale ?? 1);
     w.lensMat.color.setRGB(1, 0.94, 0.8).multiplyScalar(L(4, 14, this.stage));
     w.uniforms.uWind.value = s.wind;
     this.rainUni.uAmount.value = Math.min(1, s.rain); this.rainUni.uWind.value = 0.15 + s.wind * 0.8;
@@ -164,12 +165,15 @@ export class Weather {
   }
 
   fitShadow(sun) {   // fit the sun's shadow camera around the site
-    const dir = this.lightDir, c = new THREE.Vector3(-4, 2, 17);   // site centre in three coordinates (x, z, -y): y -17 .. -> z +17
+    const bp = this.world.siteName === 'beachplease';
+    let R = [-46, 36, -46, 12, -0.5, 11];   // x0 x1 y0 y1 z0 z1 (Blender metres)
+    if (bp) { const f = this.focus; R = f ? [f.x - f.r, f.x + f.r, f.y - f.r, f.y + f.r, -0.5, 42] : [-135, 115, -125, 42, -0.5, 42]; }
+    const dir = this.lightDir, c = bp ? new THREE.Vector3((R[0] + R[1]) / 2, 2, -(R[2] + R[3]) / 2) : new THREE.Vector3(-4, 2, 17);   // site centre in three coordinates (x, z, -y)
     sun.position.copy(c).addScaledVector(dir, 200); sun.target.position.copy(c);
     sun.updateMatrixWorld(); sun.target.updateMatrixWorld();
     const cam = new THREE.OrthographicCamera(); cam.position.copy(sun.position); cam.up.set(0, 1, 0); cam.lookAt(c); cam.updateMatrixWorld(); const inv = cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9; const v = new THREE.Vector3();
-    for (const X of [-46, 36]) for (const Y of [-46, 12]) for (const Z of [-0.5, 11]) { v.set(X, Z, -Y).applyMatrix4(inv); x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); z0 = Math.min(z0, v.z); z1 = Math.max(z1, v.z); }
+    for (const X of [R[0], R[1]]) for (const Y of [R[2], R[3]]) for (const Z of [R[4], R[5]]) { v.set(X, Z, -Y).applyMatrix4(inv); x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); z0 = Math.min(z0, v.z); z1 = Math.max(z1, v.z); }
     const sc = sun.shadow.camera; sc.left = x0; sc.right = x1; sc.bottom = y0; sc.top = y1; sc.near = -z1 - 5; sc.far = -z0 + 5; sc.updateProjectionMatrix();
     this.shadowTexel = Math.max(x1 - x0, y1 - y0) / sun.shadow.mapSize.x;
   }
@@ -184,17 +188,18 @@ export class Weather {
     }
     this.envAge += 0.016;
     this.fitShadow(this.sun);
+    if (this.world.fogScale !== undefined) this.scene.fog.density = this.state.fog * this.world.fogScale * Math.min(1, Math.max(0.1, 110 / Math.max(110, camera.position.y)));
     this.rainUni.uCenter.value.set(camera.position.x, 0, camera.position.z - 40 * Math.cos(camera.rotation.y));
     this.rain.visible = this.state.rain > 0.01;
     // moving stage lights
     const st = this.stage, k = this.spots.length, tt = time;
     for (const sp of this.spots) {
       const i = sp.k, ph = i * 1.7;
-      const tx = Math.sin(tt * 0.6 + ph) * 5 + (sp.home.x * 0.4), ty = -1 - 4.5 - 4.5 * (0.5 + 0.5 * Math.sin(tt * 0.45 + ph * 1.3)) - (i % 3) * 2;
+      const tx = Math.sin(tt * 0.6 + ph) * 5 + (sp.home.x * 0.4), ty = (-1 - 4.5 - 4.5 * (0.5 + 0.5 * Math.sin(tt * 0.45 + ph * 1.3)) - (i % 3) * 2) * (this.world.lampReach ?? 1);
       const target = new THREE.Vector3(tx, 0.9, -ty);
       sp.light.target.position.copy(target); sp.light.target.updateMatrixWorld();
       const hue = (0.55 + 0.35 * Math.sin(tt * 0.2 + ph) + i * 0.09) % 1, c = new THREE.Color().setHSL(hue, 0.85, 0.6);
-      sp.light.color.copy(c); sp.light.intensity = 900 * st * (quality === 'fast' ? 0.6 : 1);
+      sp.light.color.copy(c); sp.light.intensity = 900 * st * (this.world.lampGain ?? 1) * (quality === 'fast' ? 0.6 : 1);
       sp.light.visible = st > 0.02;
       const dir = new THREE.Vector3().subVectors(target, sp.home), len = dir.length();
       sp.beam.position.copy(sp.home); sp.beam.lookAt(target); sp.beam.scale.set(Math.tan(0.24) * len * 1.25, Math.tan(0.24) * len * 1.25, len * 1.25);

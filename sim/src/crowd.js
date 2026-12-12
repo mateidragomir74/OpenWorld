@@ -1,14 +1,13 @@
 // Crowd simulation: agents, zones, steering. Fixed time step, seeded, deterministic. No three.js imports.
 // Ground coordinates are the Blender ones (x right, y towards the stage), metres.
-import { buildSite, SIDE_RECTS, BACK_POLY, STAGE } from './site.js';
+import { buildSite, siteDef } from './site.js';
 
 export const DT = 1 / 30;
 export const ZONE = { SIDE: 0, FRONT: 1, BACK: 2, BAR1: 3, BAR2: 4 };
 export const ZONE_NAMES = ['side', 'front', 'back', 'bar1', 'bar2'];
 export const MODE = { SETTLED: 0, MOVING: 1, WANDER: 2, EXITING: 3 };
 const CAP = 4800, MAXWP = 7;
-const BX0 = -64, BY0 = -52, CELL = 0.5, GW = Math.ceil(112 / CELL), GH = Math.ceil(70 / CELL);   // x -64..48, y -52..18
-const CX0 = -64, CY0 = -52, CC = 2.0, CGW = 56, CGH = 35;                                          // collider grid
+const CELL = 0.5, CC = 2.0;   // neighbour grid and collider grid cell sizes; the grids span the site's area (site.js), set per instance in _alloc
 
 export function mulberry32(seed) {
   let a = seed >>> 0;
@@ -54,7 +53,11 @@ const sstep = (t) => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
 
 export class Crowd {
   constructor(opts = {}) {
-    this.params = { front: 560, back: 470, total: 1400, barFill: 14, clump: 0.6, energy: 0.5, penW: 16, penD: 13, transferTime: 6, rush: 1 };
+    this.siteName = opts.site ?? 'default';   // 'default' or 'beachplease' (site.js)
+    this.params = { front: 560, back: 470, total: 1400, barFill: 14, clump: 0.6, energy: 0.5, penW: 16, penD: 13, transferTime: 6, rush: 1,
+      barFill1: -1, barFill2: -1, serviceMin: 6, serviceMax: 14, legacyRules: 0 };   // legacyRules 1: the queue and steering rules of captures made before 12 Dec (_assignHome, _queues, _move)   // per-bar queue targets (-1: follow barFill); seconds to serve one person
+    this.onServed = null;   // optional callback (i, queueIndex) when the person at the front of a bar queue has been served (sensors.js)
+    Object.assign(this.params, siteDef(this.siteName).defaults);   // a site may start with its own sliders (empty for the default site)
     this.seed = opts.seed ?? 7;
     this.stepCount = 0;
     this.time = 0;
@@ -65,6 +68,10 @@ export class Crowd {
   }
 
   _alloc() {
+    const A = siteDef(this.siteName).area;
+    this.bx0 = A[0]; this.by0 = A[1]; this.gw = Math.ceil((A[2] - A[0]) / CELL); this.gh = Math.ceil((A[3] - A[1]) / CELL);   // neighbour grid
+    this.cx0 = A[0]; this.cy0 = A[1]; this.cgw = Math.ceil((A[2] - A[0]) / CC); this.cgh = Math.ceil((A[3] - A[1]) / CC);        // collider grid
+    const GW = this.gw, GH = this.gh;
     const F = (n = CAP) => new Float64Array(n), I8 = () => new Int8Array(CAP);
     this.x = F(); this.y = F(); this.vx = F(); this.vy = F(); this.hx = F(); this.hy = F();
     this.v0 = F(); this.rad = F(); this.timer = F(); this.delay = F(); this.prop = F(); this.heading = F(); this.ftgt = F(); this.gid = new Int32Array(CAP);
@@ -99,13 +106,14 @@ export class Crowd {
   }
 
   _site(w, d) {
-    this.site = buildSite(w, d);
+    this.site = buildSite(w, d, this.siteName);
     const s = this.site;
     this.params.penW = s.penW; this.params.penD = s.penD;
     this.zonePolys = [null, s.pen, s.back, s.queues[0].poly, s.queues[1].poly];
     this.zoneArea = this.zonePolys.map(p => (p ? polyArea(p) : 0));
     this.qOwner = s.queues.map(q => new Int32Array(q.slots.length).fill(-1));
     // collider grid
+    const CX0 = this.cx0, CY0 = this.cy0, CGW = this.cgw, CGH = this.cgh;
     this.cgrid = Array.from({ length: CGW * CGH }, () => []);
     const add = (kind, idx, x0, y0, x1, y1) => {
       const i0 = Math.max(0, Math.floor((x0 - 0.7 - CX0) / CC)), i1 = Math.min(CGW - 1, Math.floor((x1 + 0.7 - CX0) / CC));
@@ -151,18 +159,21 @@ export class Crowd {
     const bb = s.backBox, sa = s.sitArea;
     this.blobs = [null, blobs(-s.penW / 2, s.pen[0][1], s.penW / 2, -1, s.blobCount[0], true), blobs(bb[0], bb[1], bb[2], bb[3], s.blobCount[1], true), null, null];
     this.sitBlobs = [];
-    for (let i = 0; i < 8; i++) this.sitBlobs.push({ x: -13 + 26 * r(), y: -32.5 + 11 * r(), s: 1.4 + 1.0 * r() });
+    for (let i = 0; i < 8; i++) this.sitBlobs.push({ x: sa[0] + (sa[2] - sa[0]) * r(), y: sa[1] + (sa[3] - sa[1]) * r(), s: 1.4 + 1.0 * r() });
   }
 
   _normaliseTargets() {
     const p = this.params, s = this.site;
-    p.front = Math.max(0, Math.min(1200, Math.round(p.front)));
-    p.back = Math.max(0, Math.min(1200, Math.round(p.back)));
+    p.front = Math.max(0, Math.min(s.limits.front, Math.round(p.front)));
+    p.back = Math.max(0, Math.min(s.limits.back, Math.round(p.back)));
     const capQ = s.queues.map(q => q.slots.length);
-    this.tgt = [0, p.front, p.back, Math.min(capQ[0], Math.round(p.barFill)), Math.min(capQ[1], Math.round(p.barFill))];
+    const bf = [p.barFill1 >= 0 ? p.barFill1 : p.barFill, p.barFill2 >= 0 ? p.barFill2 : p.barFill];
+    // qdelta: people quests have moved (source -1, destination +1), on top of the slider targets, so the dispatcher keeps them where they went
+    const qd = this.qdelta || [0, 0, 0, 0, 0];
+    this.tgt = [0, Math.max(0, p.front + qd[1]), Math.max(0, p.back + qd[2]), Math.min(capQ[0], Math.max(0, Math.round(bf[0]) + qd[3])), Math.min(capQ[1], Math.max(0, Math.round(bf[1]) + qd[4]))];
     const used = this.tgt[1] + this.tgt[2] + this.tgt[3] + this.tgt[4];
     p.total = Math.max(Math.round(p.total), used + 14);   // 8 stewards and 6 performers are always on site
-    if (p.total > CAP - 200) p.total = CAP - 200;
+    if (p.total > s.limits.total) p.total = s.limits.total;
     this.tgt[0] = Math.max(0, p.total - used);
   }
 
@@ -173,10 +184,10 @@ export class Crowd {
   }
 
   _blockedPoint(x, y, m) {
-    const gi = Math.floor((x - CX0) / CC), gj = Math.floor((y - CY0) / CC);
-    if (gi < 0 || gj < 0 || gi >= CGW || gj >= CGH) return false;
+    const gi = Math.floor((x - this.cx0) / CC), gj = Math.floor((y - this.cy0) / CC);
+    if (gi < 0 || gj < 0 || gi >= this.cgw || gj >= this.cgh) return false;
     const s = this.site;
-    for (const [k, idx] of this.cgrid[gj * CGW + gi]) {
+    for (const [k, idx] of this.cgrid[gj * this.cgw + gi]) {
       if (k === 0) { const p = s.pieces[idx]; if (ptSeg(x, y, p[0], p[1], p[2], p[3]) < m + 0.05) return true; }
       else if (k === 1) { const r = s.rects[idx]; if (x > r[0] - m && x < r[2] + m && y > r[1] - m && y < r[3] + m) return true; }
       else { const c = s.circles[idx]; if (Math.hypot(x - c[0], y - c[1]) < c[2] + m) return true; }
@@ -187,7 +198,9 @@ export class Crowd {
   segBlocked(ax, ay, bx, by, m = 0.2) {
     const s = this.site;
     for (const p of s.pieces) if (segSegDist(ax, ay, bx, by, p[0], p[1], p[2], p[3]) < m) return true;
+    const sx0 = Math.min(ax, bx), sx1 = Math.max(ax, bx), sy0 = Math.min(ay, by), sy1 = Math.max(ay, by);
     for (const r of s.rects) {   // segment vs expanded rect (sampled, fine at this scale)
+      if (sx1 <= r[0] - m || sx0 >= r[2] + m || sy1 <= r[1] - m || sy0 >= r[3] + m) continue;   // no sample can fall inside: skip (same result, much faster on a big site)
       const L = Math.hypot(bx - ax, by - ay), k = Math.max(2, Math.ceil(L / 0.4));
       for (let i = 0; i <= k; i++) { const x = ax + (bx - ax) * i / k, y = ay + (by - ay) * i / k; if (x > r[0] - m && x < r[2] + m && y > r[1] - m && y < r[3] + m) return true; }
     }
@@ -201,8 +214,8 @@ export class Crowd {
 
   // ------------------------------------------------------------------ homes
   _cellOf(x, y) {
-    const i = Math.floor((x - BX0) / CELL), j = Math.floor((y - BY0) / CELL);
-    return (i < 0 || j < 0 || i >= GW || j >= GH) ? -1 : j * GW + i;
+    const i = Math.floor((x - this.bx0) / CELL), j = Math.floor((y - this.by0) / CELL);
+    return (i < 0 || j < 0 || i >= this.gw || j >= this.gh) ? -1 : j * this.gw + i;
   }
   _insertHome(i) { const c = this._cellOf(this.hx[i], this.hy[i]); this.hcell[i] = c; if (c < 0) return; this.hnext[i] = this.head[c]; this.head[c] = i; }
   _removeHome(i) {
@@ -212,7 +225,7 @@ export class Crowd {
     this.hcell[i] = -1;
   }
   _nearestHomeDist(x, y, cap) {
-    const ci = Math.floor((x - BX0) / CELL), cj = Math.floor((y - BY0) / CELL), r = Math.ceil(cap / CELL);
+    const GW = this.gw, GH = this.gh, ci = Math.floor((x - this.bx0) / CELL), cj = Math.floor((y - this.by0) / CELL), r = Math.ceil(cap / CELL);
     let best = cap * cap;
     for (let j = Math.max(0, cj - r); j <= Math.min(GH - 1, cj + r); j++) for (let i = Math.max(0, ci - r); i <= Math.min(GW - 1, ci + r); i++) {
       for (let k = this.head[j * GW + i]; k >= 0; k = this.hnext[k]) { const dx = this.hx[k] - x, dy = this.hy[k] - y, d = dx * dx + dy * dy; if (d < best) best = d; }
@@ -254,7 +267,7 @@ export class Crowd {
       return w * ((1 - c) + c * (0.25 + 1.3 * Math.min(1, fld)));
     }
     if (z === ZONE.BACK) {
-      const f = (-14 - y) / 20;
+      const b = s.backBox, f = (b[3] - y) / s.backH;
       let w = 0.7 + 0.8 * (1 - f);
       if (this._org) { w *= this._orgBack(x, y); if (w <= 0) return 0; }
       if (s.backFenced) { const edge = Math.min(x - b[0], b[2] - x, y - b[1]); if (edge < 1.1) w += 1.0 * c; }   // rows along the barriers
@@ -268,7 +281,7 @@ export class Crowd {
     const s = this.site, rnd = this.rnd;
     let x0, y0, x1, y1;
     if (z === ZONE.FRONT) { x0 = -s.penW / 2 + 0.3; x1 = s.penW / 2 - 0.3; y0 = s.pen[0][1] + 0.3; y1 = -1.3; }
-    else if (z === ZONE.BACK) { x0 = -15.6; x1 = 15.6; y0 = -33.6; y1 = -14.5; }
+    else if (z === ZONE.BACK) { x0 = s.backSample[0]; x1 = s.backSample[2]; y0 = s.backSample[1]; y1 = s.backSample[3]; }
     else {
       // side: pick a rect by area
       const SR = s.sideRects;
@@ -311,10 +324,15 @@ export class Crowd {
     const s = this.site;
     this._removeHome(i);
     if (z === ZONE.BAR1 || z === ZONE.BAR2) {
-      const qi = z - 3, own = this.qOwner[qi]; let k = 0; while (k < own.length && own[k] >= 0) k++;
-      if (k >= own.length) k = own.length - 1;
+      // join at the back of the line (behind the last person), never in a gap at the front: until 12 Dec a newcomer took the
+      // first free slot, so when the front slot was free for one step after a service, someone from across the site could
+      // take it and the whole queue waited while they walked there (gaps of 1 to 3 minutes with no service)
+      const qi = z - 3, own = this.qOwner[qi]; let last = -1;
+      for (let m = own.length - 1; m >= 0; m--) if (own[m] >= 0) { last = m; break; }
+      let k = this.params.legacyRules ? own.length : last + 1;
+      if (k >= own.length) { k = 0; while (k < own.length && own[k] >= 0) k++; if (k >= own.length) k = own.length - 1; }
       own[k] = i; this.qslot[i] = k; this.hx[i] = s.queues[qi].slots[k][0]; this.hy[i] = s.queues[qi].slots[k][1];
-      this.sit[i] = 0; this.timer[i] = 6 + 8 * this.rnd();
+      this.sit[i] = 0; this.timer[i] = this.params.serviceMin + (this.params.serviceMax - this.params.serviceMin) * this.rnd();
       return;
     }
     this.qslot[i] = -1;
@@ -339,7 +357,7 @@ export class Crowd {
     if (z === ZONE.BAR1 || z === ZONE.BAR2 || this.steward[i]) return;
     if (r() > (z === ZONE.SIDE ? 0.55 : 0.34)) return;
     const hx = this.hx[i], hy = this.hy[i], want = 1 + Math.floor(r() * 4);   // 1 to 4 partners
-    const ci = Math.floor((hx - BX0) / CELL), cj = Math.floor((hy - BY0) / CELL), R = Math.ceil(2.2 / CELL);
+    const GW = this.gw, GH = this.gh, ci = Math.floor((hx - this.bx0) / CELL), cj = Math.floor((hy - this.by0) / CELL), R = Math.ceil(2.2 / CELL);
     const cand = [];
     for (let j = Math.max(0, cj - R); j <= Math.min(GH - 1, cj + R); j++) for (let k = Math.max(0, ci - R); k <= Math.min(GW - 1, ci + R); k++) {
       for (let m = this.head[j * GW + k]; m >= 0; m = this.hnext[m]) {
@@ -373,7 +391,7 @@ export class Crowd {
     this.alive[i] = 1; this.uid[i] = this.nextUid++; this.zone[i] = z; this.cnt[z]++;
     this.x[i] = x; this.y[i] = y; this.px[i] = x; this.py[i] = y; this.steward[i] = 0; this.elev[i] = 0; this.vx[i] = 0; this.vy[i] = 0;
     this.v0[i] = 1.05 + 0.4 * r(); this.rad[i] = 0.2 + 0.04 * r(); this.prop[i] = r(); this.timer[i] = 0; this.delay[i] = 0;
-    this.mode[i] = MODE.SETTLED; this.aux2[i] = 0; this.heading[i] = Math.PI / 2; this.ftgt[i] = Math.PI / 2; this.gid[i] = -1; this.wpn[i] = 0; this.wpi[i] = 0; this.sit[i] = 0; this.qslot[i] = -1; this.hcell[i] = -1; this.speed[i] = 0;
+    this.mode[i] = MODE.SETTLED; this.aux2[i] = 0; this.heading[i] = Math.PI / 2; this.ftgt[i] = Math.PI / 2; this.gid[i] = -1; this.wpn[i] = 0; this.wpi[i] = 0; this.sit[i] = 0; this.qslot[i] = -1; this.hcell[i] = -1; this.speed[i] = 0; this.stuck[i] = 0; this.qid[i] = -1;
     return i;
   }
   _kill(i) {
@@ -395,9 +413,9 @@ export class Crowd {
       const i = this._spawn(spots[k][0], spots[k][1], 0); if (i < 0) break;
       this.steward[i] = 1; this.hx[i] = spots[k][0]; this.hy[i] = spots[k][1]; this._insertHome(i); this.heading[i] = spots[k][2];
     }
-    for (const [px, py] of [[-5, 3.6], [-2.2, 4.6], [3.3, 4.3], [-4.6, 6.2], [5.8, 3.4], [0.2, 3.0]]) {
+    for (const [px, py] of s.performers) {
       const i = this._spawn(px, py, 0); if (i < 0) break;
-      this.steward[i] = 2; this.elev[i] = 1.5; this.hx[i] = px; this.hy[i] = py; this.heading[i] = -Math.PI / 2; this.mode[i] = MODE.SETTLED;
+      this.steward[i] = 2; this.elev[i] = s.performerElev; this.hx[i] = px; this.hy[i] = py; this.heading[i] = -Math.PI / 2; this.mode[i] = MODE.SETTLED;
     }
     for (let k = this.cnt[0]; k < this.tgt[0]; k++) {
       const i = this._spawn(0, 0, 0); if (i < 0) break;
@@ -414,7 +432,10 @@ export class Crowd {
     add(-(hw + 1.3), yb + 1.0); add(hw + 1.3, yb + 1.0); add(-(hw + 1.2), g.gy - g.gh - 1.0); add(hw + 1.2, g.gy + g.gh + 0.9);
     return out;
   }
-  _queueHeading(z) { return z === ZONE.BAR1 ? 0 : (this.rnd() < 0.5 ? 0 : -Math.PI / 2); }
+  _queueHeading(z) {   // people in a line face its counter; a line may name two headings and draw one per person
+    const q = this.site.queues[z - 3];
+    return q.faces ? (this.rnd() < 0.5 ? q.faces[0] : q.faces[1]) : q.face;
+  }
 
   // ------------------------------------------------------------------ routing
   _route(i, dest) {
@@ -494,7 +515,7 @@ export class Crowd {
     const n = Math.round(this.cnt[ZONE.BACK] * share);
     this.set({ front: this.params.front + n, back: this.params.back - n });
   }
-  disperse(share = 0.5) {   // a share of the pen goes to the bar queues (as many as fit), the rest to the sides
+  disperse(share = 0.5) {   // a share of the pen goes to the bar queues (as many as fit), the rest to the sides; a bar with its own barFill1/2 keeps it
     const n = Math.round(this.cnt[ZONE.FRONT] * share);
     this.set({ front: this.params.front - n, barFill: Math.max(this.params.barFill, Math.min(60, Math.ceil(n / 2))) });
   }
@@ -536,16 +557,16 @@ export class Crowd {
       if (src < 0 && dst < 0) { this.moveBudget = 0; break; }
       this.moveBudget -= 1;
       if (src < 0) {   // spawn at the entrance
-        const i = this._spawn((this.rnd() - 0.5) * 4, -46.5 - this.rnd() * 1.5, dst); if (i < 0) break;
+        const sp = this.site.spawn, i = this._spawn(sp.x + (this.rnd() - 0.5) * sp.jx, sp.y - this.rnd() * sp.jy, dst); if (i < 0) break;
         this._retarget(i, dst, this.rnd() * 0.5);
         continue;
       }
       // choose the settled agent in src closest to the destination
-      let anchor;
-      if (dst === ZONE.FRONT) anchor = [0, -1 - this.site.penD / 2]; else if (dst === ZONE.BACK) anchor = [0, -20];
-      else if (dst === ZONE.BAR1) anchor = [14, -6]; else if (dst === ZONE.BAR2) anchor = [18, -19];
-      else if (dst >= 0) anchor = [0, -38]; else anchor = [0, -46];
-      if (dst === ZONE.SIDE || dst < 0) { anchor = src === ZONE.FRONT ? [(this.rnd() < 0.5 ? -1 : 1) * 14, -10] : src === ZONE.BACK ? [(this.rnd() < 0.5 ? -1 : 1) * 18, -24] : [0, -46]; }
+      let anchor; const an = this.site.anchors;
+      if (dst === ZONE.FRONT) anchor = [0, -1 - this.site.penD / 2]; else if (dst === ZONE.BACK) anchor = an.back;
+      else if (dst === ZONE.BAR1) anchor = an.bar1; else if (dst === ZONE.BAR2) anchor = an.bar2;
+      else if (dst >= 0) anchor = an.side; else anchor = an.out;
+      if (dst === ZONE.SIDE || dst < 0) { anchor = src === ZONE.FRONT ? [(this.rnd() < 0.5 ? -1 : 1) * an.sideFromFront[0], an.sideFromFront[1]] : src === ZONE.BACK ? [(this.rnd() < 0.5 ? -1 : 1) * an.sideFromBack[0], an.sideFromBack[1]] : an.sideFromOther; }
       let bi = -1, bs = 1e18;
       for (let i = 0; i < this.hi; i++) {
         if (!this.alive[i] || this.steward[i] || this.zone[i] !== src || (this.mode[i] !== MODE.SETTLED && this.mode[i] !== MODE.WANDER)) continue;
@@ -575,6 +596,7 @@ export class Crowd {
       }
     }
     // despawn surplus / spawn deficits happen through _dispatch: surplus counts as excess in a zone with no deficit
+    if (this.quests.length) this._questStep();
     this._dispatchExit();
     this._dispatch();
     this._queues();
@@ -589,27 +611,37 @@ export class Crowd {
   }
 
   _queues() {
-    const s = this.site;
+    const s = this.site, legacy = this.params.legacyRules;
     for (let qi = 0; qi < 2; qi++) {
       const own = this.qOwner[qi], slots = s.queues[qi].slots;
+      const serve = () => {
+        const f = own[0];
+        if (f >= 0 && this.mode[f] === MODE.SETTLED) {
+          this.timer[f] -= DT;
+          if (this.timer[f] <= 0 && this.cnt[qi + 3] > 0) { if (this.onServed) this.onServed(f, qi); if (this.qid[f] >= 0) this._questServed(f, qi + 3); this.sendTo(f, ZONE.SIDE, 0.1); }
+        }
+      };
+      // serve first, then move the line up in the same step, so the free slot is at the back before anyone new joins
+      // (until 12 Dec the front slot stayed free for one step, and with a full queue a newcomer was put in it)
+      if (!legacy) serve();
       for (let k = 1; k < own.length; k++) {
         if (own[k] >= 0 && own[k - 1] < 0) {
           const i = own[k]; own[k - 1] = i; own[k] = -1; this.qslot[i] = k - 1; this.hx[i] = slots[k - 1][0]; this.hy[i] = slots[k - 1][1];
           if (this.mode[i] === MODE.SETTLED) { this.mode[i] = MODE.MOVING; this.wpn[i] = 0; this.v0[i] = 0.9; }
+          // someone still walking to the line gets a new route to the new slot: until 12 Dec they kept the old one, and a
+          // straight last leg from the pen could run into a barrier and stall the bar for good (legacyRules keeps the old rule)
+          else if (this.mode[i] === MODE.MOVING && !legacy && this.segBlocked(this.x[i], this.y[i], this.hx[i], this.hy[i], 0.18)) this._route(i, qi + 3);
           this.delay[i] = Math.max(this.delay[i], 0.2 * this.rnd());
         }
       }
-      const f = own[0];
-      if (f >= 0 && this.mode[f] === MODE.SETTLED) {
-        this.timer[f] -= DT;
-        if (this.timer[f] <= 0 && this.cnt[qi + 3] > 0) this.sendTo(f, ZONE.SIDE, 0.1);
-      }
+      if (legacy) serve();
     }
   }
 
   _gridBuild() {
     const nc = this.ncount; nc.fill(0);
     for (let i = 0; i < this.hi; i++) { if (!this.alive[i]) continue; const c = this._cellOf(this.x[i], this.y[i]); nc[(c < 0 ? 0 : c) + 1]++; }
+    const GW = this.gw, GH = this.gh;
     for (let c = 0; c < GW * GH; c++) nc[c + 1] += nc[c];
     const fill = this._fill || (this._fill = new Int32Array(GW * GH));
     fill.fill(0);
@@ -619,7 +651,7 @@ export class Crowd {
   _move() {
     this._gridBuild();
     const nc = this.ncount, ni = this.nitems, x = this.x, y = this.y, vx = this.vx, vy = this.vy;
-    const kv = 1 - Math.exp(-DT / 0.28);
+    const kv = 1 - Math.exp(-DT / 0.28), GW = this.gw, GH = this.gh, ST = this.site;
     for (let i = 0; i < this.hi; i++) {
       if (!this.alive[i]) continue;
       if (this.steward[i] === 2) { this.nvx[i] = this.nvy[i] = 0; continue; }
@@ -638,7 +670,7 @@ export class Crowd {
       } else {   // MOVING or EXITING
         let tx, ty, last = false;
         if (this.wpi[i] < this.wpn[i]) { tx = this.wpx[i * MAXWP + this.wpi[i]]; ty = this.wpy[i * MAXWP + this.wpi[i]]; }
-        else if (mode === MODE.EXITING) { tx = 0; ty = -47.5; last = true; }
+        else if (mode === MODE.EXITING) { tx = ST.exit[0]; ty = ST.exit[1]; last = true; }
         else { tx = this.hx[i]; ty = this.hy[i]; last = true; }
         const ex = tx - x[i], ey = ty - y[i], d = Math.hypot(ex, ey);
         if (!last && d < 0.9) { this.wpi[i]++; }
@@ -648,6 +680,14 @@ export class Crowd {
           if (this.aux2[i]) { this.sit[i] = 1; this.aux2[i] = 0; }
           if (this.zone[i] === ZONE.SIDE && !this.sit[i] && this.rnd() < 0.3) { this.mode[i] = MODE.WANDER; this.timer[i] = 2 + 4 * this.rnd(); }
         } else { const sp = last ? Math.min(this.v0[i], d * 1.6 + 0.15) : this.v0[i]; dx = ex / d * sp; dy = ey / d * sp; }
+        // stuck on the last leg against a barrier (the straight way is blocked and they have not moved for 2 s): plan a new route.
+        // Until 12 Dec nobody re-planned, so one person pressed against a pen barrier could stall a bar queue for minutes.
+        if (last && mode === MODE.MOVING && !this.params.legacyRules && d >= 0.25) {
+          if (this.speed[i] < 0.08) {
+            this.stuck[i] += DT;
+            if (this.stuck[i] > 2 && this.segBlocked(x[i], y[i], tx, ty, 0.18)) { this.stuck[i] = 0; this._route(i, this.zone[i]); }
+          } else this.stuck[i] = 0;
+        }
       }
       // separation from neighbours
       let sx = 0, sy = 0;
@@ -687,7 +727,7 @@ export class Crowd {
         const tx = this.zone[i] === ZONE.FRONT || this.zone[i] === ZONE.BACK || this.gid[i] >= 0 ? this.ftgt[i] : this.heading[i];
         let dh = tx - this.heading[i]; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); this.heading[i] += dh * DT * 0.6;
       }
-      if (x[i] < -62) x[i] = -62; if (x[i] > 46) x[i] = 46; if (y[i] < -51) y[i] = -51; if (y[i] > 16) y[i] = 16;
+      const cl = ST.clamp; if (x[i] < cl[0]) x[i] = cl[0]; if (x[i] > cl[2]) x[i] = cl[2]; if (y[i] < cl[1]) y[i] = cl[1]; if (y[i] > cl[3]) y[i] = cl[3];
     }
   }
 
@@ -706,9 +746,9 @@ export class Crowd {
   _collide(i) {
     const s = this.site, r = this.rad[i] + 0.04;
     for (let pass = 0; pass < 2; pass++) {
-      const gi = Math.floor((this.x[i] - CX0) / CC), gj = Math.floor((this.y[i] - CY0) / CC);
-      if (gi < 0 || gj < 0 || gi >= CGW || gj >= CGH) return;
-      for (const [k, idx] of this.cgrid[gj * CGW + gi]) {
+      const gi = Math.floor((this.x[i] - this.cx0) / CC), gj = Math.floor((this.y[i] - this.cy0) / CC);
+      if (gi < 0 || gj < 0 || gi >= this.cgw || gj >= this.cgh) return;
+      for (const [k, idx] of this.cgrid[gj * this.cgw + gi]) {
         let px = this.x[i], py = this.y[i];
         if (k === 0) {
           const p = s.pieces[idx], ax = p[0], ay = p[1], bx = p[2], by = p[3], dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;

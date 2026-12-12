@@ -2,6 +2,8 @@
 // 30 steps per second, and for every captured frame posts the JPEG and the truth to the server (sim/serve.py, POST /post/...).
 // The page is opened with ?manual=1 so nothing but this loop advances time.
 
+import { resolveScenario } from './scenario.js';
+
 const ZN = ['front', 'back', 'bar1', 'bar2'];
 
 export function createCapture(env) {
@@ -10,7 +12,11 @@ export function createCapture(env) {
 
   async function post(kind, run, params, body, type) {
     const qs = new URLSearchParams({ run, ...params }).toString();
-    const r = await fetch(`/post/${kind}?${qs}`, { method: 'POST', body, headers: type ? { 'Content-Type': type } : {} });
+    let r;
+    for (let attempt = 0; ; attempt++) {         // a dropped connection is retried (the server ignores a truth row it already has)
+      try { r = await fetch(`/post/${kind}?${qs}`, { method: 'POST', body, headers: type ? { 'Content-Type': type } : {} }); break; }
+      catch (e) { if (attempt >= 5) throw e; await new Promise((ok) => setTimeout(ok, 300 * (attempt + 1))); }
+    }
     if (!r.ok) throw new Error(`POST ${kind} ${r.status}`);
   }
   const blobOf = () => new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.92));
@@ -35,23 +41,26 @@ export function createCapture(env) {
   }
 
   // scenario: { seed, initial:{...}, timeline:[{t, action:'surge'|'disperse', share} | {t, set:{...}}], duration_s, capture_fps, steps_per_second }
+  // phases (named, with duration_s) and phase-relative events are resolved first (scenario.js); the old format still works
   async function play(scn, run) {
     Object.assign(state, { running: true, done: false, run, frame: 0, error: null, t0: performance.now() });
     try {
+      const given = scn; scn = resolveScenario(scn);
       const sps = scn.steps_per_second || 30, fps = scn.capture_fps || 10;
       if (sps % fps) throw new Error('steps_per_second must be a multiple of capture_fps');
       const per = sps / fps, N = Math.floor(scn.duration_s * fps), ev = [...(scn.timeline || [])].sort((a, b) => a.t - b.t);
       state.frames = N;
       await post('begin', run, {});
       env.start({ ...(scn.initial || {}), seed: scn.seed ?? scn.initial?.seed ?? 7 });
-      await post('file', run, { name: 'scenario.json' }, JSON.stringify(scn, null, 1), 'application/json');
+      await post('file', run, { name: 'scenario.json' }, JSON.stringify(given, null, 1), 'application/json');
+      await post('file', run, { name: 'scenario_resolved.json' }, JSON.stringify(scn, null, 1), 'application/json');
       await post('file', run, { name: 'areas.json' }, JSON.stringify(areasJson(), null, 1), 'application/json');
       let ei = 0, pending = Promise.resolve();
       for (let k = 0; k < N; k++) {
         const tk = k / fps;
         while (ei < ev.length && ev[ei].t <= tk + 1e-9) {
           const e = ev[ei++];
-          if (e.action === 'surge') sim.surge(e.share ?? 0.5); else if (e.action === 'disperse') sim.disperse(e.share ?? 0.5); else if (e.set) sim.set(e.set);
+          if (e.action === 'surge') sim.surge(e.share ?? 0.5); else if (e.action === 'disperse') sim.disperse(e.share ?? 0.5); else if (e.action === 'quest') sim.quest(e); else if (e.set) sim.set(e.set);
         }
         if (k > 0) env.stepN(per);
         const T = sim.truth();                 // renders the frame, then the id pass

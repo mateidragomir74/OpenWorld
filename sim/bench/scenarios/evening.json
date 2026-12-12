@@ -1,0 +1,146 @@
+{
+ "name": "evening",
+ "description": "Eleven simulated minutes: calm with both bars serving steadily, the pen fills, a packed hold, dispersal to the bars, then bar 2 closes (its queue is sent away and it stands idle) and later reopens. Phase lengths can be changed (headless --phase hold=600, or --scale 2) and every event moves with its phase.",
+ "seed": 7,
+ "capture_fps": 10,
+ "steps_per_second": 30,
+ "phases": [
+  {
+   "name": "calm",
+   "duration_s": 120
+  },
+  {
+   "name": "surge",
+   "duration_s": 60
+  },
+  {
+   "name": "hold",
+   "duration_s": 150
+  },
+  {
+   "name": "dispersal",
+   "duration_s": 90
+  },
+  {
+   "name": "bar2_closed",
+   "duration_s": 180
+  },
+  {
+   "name": "bar2_open",
+   "duration_s": 60
+  }
+ ],
+ "initial": {
+  "front": 224,
+  "back": 606,
+  "total": 1294,
+  "weather": "clear",
+  "camPreset": "mast",
+  "energy": 0.5,
+  "clump": 0.6,
+  "rush": 1.0,
+  "transferTime": 6
+ },
+ "timeline": [
+  {
+   "phase": "calm",
+   "at_s": 0,
+   "set": {
+    "barFill": 14
+   },
+   "note": "starts the steady flow of people to the bar queues (the crowd model moves people only after a control change)"
+  },
+  {
+   "phase": "surge",
+   "at_s": 0,
+   "set": {
+    "front": 560,
+    "back": 270,
+    "rush": 1.6,
+    "transferTime": 2
+   }
+  },
+  {
+   "phase": "dispersal",
+   "at_s": 0,
+   "set": {
+    "rush": 1.2
+   }
+  },
+  {
+   "phase": "dispersal",
+   "at_s": 0,
+   "action": "disperse",
+   "share": 0.25
+  },
+  {
+   "phase": "bar2_closed",
+   "at_s": 0,
+   "set": {
+    "barFill": 14,
+    "barFill2": 0
+   }
+  },
+  {
+   "phase": "bar2_open",
+   "at_s": 0,
+   "set": {
+    "barFill2": -1
+   }
+  }
+ ],
+ "sensors": {
+  "seed": null,
+  "truth_hz": 1,
+  "payments": {
+   "currency": "RON",
+   "bars": {
+    "bar1": {
+     "terminals": [
+      "B1-1",
+      "B1-2",
+      "B1-3"
+     ]
+    },
+    "bar2": {
+     "terminals": [
+      "B2-1",
+      "B2-2",
+      "B2-3"
+     ]
+    }
+   },
+   "amount": {
+    "mean": 24,
+    "sd": 9,
+    "min": 6,
+    "round_to": 1
+   },
+   "wristband_share": 1.0
+  },
+  "gps": {
+   "app_share": 0.3,
+   "location_share": 0.7,
+   "interval_s": 15,
+   "interval_jitter_s": 3,
+   "accuracy_m": {
+    "open": 5,
+    "dense": 15,
+    "dense_at_per_m2": 3.0
+   },
+   "reported_accuracy_noise": 0.25,
+   "correlation_s": 30,
+   "outlier_share": 0.02,
+   "outlier_m": [
+    25,
+    60
+   ],
+   "dropout_per_min": 0.01,
+   "origin": {
+    "lat": 43.95,
+    "lon": 28.637,
+    "bearing_deg": 90
+   }
+  }
+ }
+}
