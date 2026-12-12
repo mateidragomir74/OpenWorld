@@ -18,6 +18,7 @@ The front pen at Stage A is filling up. BAR 12 is a short walk away, and its til
 | **Fan** | Join from a QR code, pick interests and receive offers on a phone. Accept a quest, then tap a demo wristband at the destination or upload a clip for a filming quest. In the 3D crowd, groups of friends decide and walk together. |
 | **Artist** | Open the morning pack to review ranked fan clips by set. The editor makes a 15-second vertical cut, matches against available reference tracks and keeps the recording’s own audio when it cannot identify a track. |
 | **Sponsor** | See which quests delivered visits or clips, what the rewards cost and how much budget remains. The statement reports simulated amounts in lei. |
+| **Social team** | Open `/social` to see each consented fan clip cut into every edit template, each edit tagged "AI-edited". The page suggests which edit to post next and learns from the views the team types in. A download gives the day's pack with the post text. |
 
 The quest engine limits offers by walking distance, free space and budget. If take-up is slow, it can raise the reward or widen the audience. The organizer can edit a draft or enable autopilot within the evening’s budget. Drafting uses templates by default. With `--llm` and the local Claude CLI, the model can choose from eligible destinations and rewards.
 

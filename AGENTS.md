@@ -1,6 +1,6 @@
 # hackstage: guide for agents and devs (hosting and deploy)
 
-The team has a **web server** that deploys `main` automatically and a **PocketBase database**. This file is what an agent needs to ship to them. For how the code is organised, read [docs/CONTRACT.md](docs/CONTRACT.md); for how to run it locally, README section 14.
+The team has a **web server** that deploys `main` automatically and a **PocketBase database**. This file is what an agent needs to ship to them. For how the code is organised, read [docs/CONTRACT.md](docs/CONTRACT.md); for how to run it locally, the README's [Run locally](README.md#run-locally) section.
 
 | | |
 |---|---|

@@ -54,10 +54,11 @@ def frame_metrics(frames: np.ndarray) -> dict:
     return {"sharp": sharp, "jitter": jitter, "motion": np.tanh(motion / 14.0)}
 
 
-def _audio_energy(path) -> float:
+def audio_energy(path, max_s: float = MAX_S) -> float:
+    """Loudness of the clip's own audio over its first `max_s` seconds, 0..1."""
     from .audio_match import decode_mono
     try:
-        y = decode_mono(path, sr=16000, max_s=MAX_S)
+        y = decode_mono(path, sr=16000, max_s=max_s)
     except RuntimeError:
         return 0.0
     if len(y) < 1600:
@@ -68,6 +69,9 @@ def _audio_energy(path) -> float:
     bdb = 20 * np.log10(np.sqrt((blocks ** 2).mean(axis=1)) + 1e-9)
     var = np.clip(np.std(bdb) / 8.0, 0, 1)
     return float(0.8 * loud + 0.2 * var)
+
+
+_audio_energy = audio_energy
 
 
 def score_clip(path) -> dict:

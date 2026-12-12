@@ -46,6 +46,7 @@ class QuestEngine:
         self.autopilot: bool = bool(org.get("autopilot", False))
         self.nightly_budget: float = float(org.get("nightly_budget", 0.0))
         self._template = TemplateDrafter()
+        self.social_quests: list[dict] = []      # the social team's filming quests (app/config/social.json), set by the server
         self.sensor_hook = None   # optional callable -> {zone_id: {camera, beacon, taps_per_min, source}} (see _inputs)
         self._seq = 0
         self._reset_state()
@@ -53,7 +54,7 @@ class QuestEngine:
     def _reset_state(self) -> None:
         self._epoch = self.world.epoch
         self._key_block: dict[tuple, float] = {}
-        self._used_sets: set[tuple] = set()      # (film_type, set_id) already drafted
+        self._used_sets: set[tuple] = set()      # (film_type, set_id) already drafted; ("social", quest id) too
         self._ledger: dict[str, dict] = {}
         self._clips: list[dict] = []
         self._first_approval: dict[str, float] = {}
@@ -308,6 +309,8 @@ class QuestEngine:
         if s is None:
             return False
         start, end = self.world.set_window(s)
+        if q.social_id and q.created_at <= end:
+            return now >= end          # a social quest drafted during the set and never approved gives way to the after-set quest
         if q.film_type == "drop_your_clip":
             return now > end + DROP_WINDOW_S
         return q.film_type == "first_set_crew" and now >= start
@@ -327,7 +330,7 @@ class QuestEngine:
                 elif self._cleared_source(q):
                     self._reject_draft(q, "source_cleared", ev)
                 elif q.set_id and self._stale_set_draft(q, now):
-                    self._reject_draft(q, "expired", ev)
+                    self._reject_draft(q, "expired", ev, block=0.0 if q.social_id else KEY_GAP_S)
             elif q.status == "active":
                 reason = None
                 if not self._is_self_quest(q) and w.fill(q.dest_zone) >= th["dest_limit"]:
@@ -452,6 +455,30 @@ class QuestEngine:
                         draft("film", "drop_your_clip", "clip", zid, [o], DROP_SLOTS,
                               {"type": "set_ended", "set_id": s["id"], "ended_s_ago": now - end}, set_=s)
 
+        # the social team's filming quests: during their set (or, zone only, from the first tick); their words, no drafter
+        sets = {s["id"]: s for s in w.timetable}
+        for sq in self.social_quests:
+            if ("social", sq["id"]) in self._used_sets:
+                continue
+            s = sets.get(sq.get("set_id") or "")
+            if sq.get("set_id"):
+                if s is None:
+                    continue
+                start, end = w.set_window(s)
+                if not (start <= now <= end + DROP_WINDOW_S):
+                    continue
+                zid = s["zone_id"]
+            else:
+                zid = sq.get("zone_id")
+                if zid not in w.zones:
+                    continue
+            if free(self._key(zid, "film", "drop_your_clip")):
+                o = self._dest_option(zid, zid, "drop_your_clip", "clip")
+                if o:
+                    self._used_sets.add(("social", sq["id"]))
+                    draft("film", "drop_your_clip", "clip", zid, [o], DROP_SLOTS,
+                          {"type": "social", "social_id": sq["id"], "set_id": sq.get("set_id")}, set_=s, social=sq)
+
     # ------------------------------------------------- organizer asks for a quest
     def suggest_mode(self, zone_id: str) -> str:
         """"disperse" when the zone is at or above half of its own crowded line, else "attract"."""
@@ -573,7 +600,7 @@ class QuestEngine:
         return dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
 
     def _draft(self, now, ev, kind, film_type, proof, source, dest_opts, default_slots, trigger,
-               set_=None, taste_filter=None) -> Quest | None:
+               set_=None, taste_filter=None, social: dict | None = None) -> Quest | None:
         w = self.world
         taste_filter = taste_filter or []
         groups = self._taste_groups(source, taste_filter or None) if film_type != "drop_your_clip" else {}
@@ -595,12 +622,17 @@ class QuestEngine:
             by_id = {d["option_id"]: d for d in dest_opts}
             return by_id.get(o.get("option_id")) or next((d for d in dest_opts if d["zone_id"] == o.get("dest_zone")), None)
 
-        try:
-            out = self.drafter.draft(options)
-            drafted_by = str(out.get("drafted_by", "llm"))
-            opt = pick(out)
-        except Exception:
-            out, opt = None, None
+        if social is not None:   # the social team's words, verbatim (clamped): no drafter, no taste variants
+            out = {"option_id": dest_opts[0]["option_id"], "title": social["title"], "body": social["body"],
+                   "reason": "Written by the social team", "slots": default_slots, "tier_index": 0}
+            drafted_by, opt = "social", dest_opts[0]
+        else:
+            try:
+                out = self.drafter.draft(options)
+                drafted_by = str(out.get("drafted_by", "llm"))
+                opt = pick(out)
+            except Exception:
+                out, opt = None, None
         if opt is None:  # drafter failed or chose something not allowed: use the template
             out = self._template.draft(options)
             drafted_by = "template"
@@ -628,10 +660,11 @@ class QuestEngine:
             set_id=set_["id"] if set_ else None, taste_filter=taste_filter,
             reason=fit(out.get("reason", ""), REASON_MAX), option_id=opt["option_id"],
             audience="wide" if film_type == "drop_your_clip" or taste_filter else "narrow",
+            social_id=social["id"] if social is not None else None,
         )
         w.quests[q.id] = q
         ev.append({"type": "quest_drafted", "t": now, "quest": quest_public(q), "simulated": True})
-        hook = getattr(self.drafter, "on_drafted", None)
+        hook = getattr(self.drafter, "on_drafted", None) if social is None else None
         if hook:  # a slow drafter (the language model) rewrites the draft in the background
             try:
                 hook(q.id, {**options, "chosen": opt, "template": out, "slots": slots, "tier_index": tier_index})

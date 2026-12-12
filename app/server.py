@@ -194,7 +194,8 @@ class Camera:
 
 
 # --------------------------------------------------------------------------------------
-def build_real_backend(speed: float | None, sensors: str | os.PathLike | None = None, site: str | None = None):
+def build_real_backend(speed: float | None, sensors: str | os.PathLike | None = None, site: str | None = None,
+                       social_path: str | os.PathLike | None = None):
     import random
     from app.core.clock import RealClock
     from app.core.world import World
@@ -233,6 +234,8 @@ def build_real_backend(speed: float | None, sensors: str | os.PathLike | None = 
     engine = QuestEngine(world, clock, rng, drafter, taps)
     engine.autopilot = bool(cfg["organizer"]["autopilot"])
     engine.nightly_budget = float(cfg["organizer"]["nightly_budget"])
+    from app.social.config import SOCIAL_PATH, load_social
+    engine.social_quests = load_social(social_path or SOCIAL_PATH, festival=cfg).quests
     crowd = CrowdSim(world, engine, clock, rng)
     scenario = Scenario(world, clock, rng)
     feed = None
@@ -249,14 +252,15 @@ def build_real_backend(speed: float | None, sensors: str | os.PathLike | None = 
 def create_app(backend=None, *, fake: bool = False, speed: float | None = None, use_camera: bool = True,
                start_loop: bool = True, tokens: tuple[str, str] | None = None, upload_dir: Path | None = None,
                max_upload: int = MAX_UPLOAD, tracks_dir: Path | None = None, phone_test_dir: Path | None = None,
-               sensors: str | os.PathLike | None = None, site: str | None = None) -> FastAPI:
+               sensors: str | os.PathLike | None = None, site: str | None = None,
+               social_path: str | os.PathLike | None = None) -> FastAPI:
     """`site`: "default" / None (app/config/festival.json) or "beachplease"; real engine only (--fake stays on the default site)."""
     if backend is None:
         if fake:
             from app.fake_state import FakeBackend
             backend = FakeBackend(speed)
         else:
-            backend = build_real_backend(speed, sensors or os.environ.get("SENSORS_CONFIG") or None, site)
+            backend = build_real_backend(speed, sensors or os.environ.get("SENSORS_CONFIG") or None, site, social_path=social_path)
     join_token, org_token = tokens or (os.environ.get("JOIN_TOKEN") or secrets.token_urlsafe(9), os.environ.get("ORG_TOKEN") or secrets.token_urlsafe(18))
     uploads = Path(upload_dir or DATA / "uploads")
     uploads.mkdir(parents=True, exist_ok=True)
@@ -353,9 +357,31 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
 
     S.mark_clip = mark_clip
 
+    def mark_variant(clip_id: str, template_id: str, **fields) -> None:
+        with lock:
+            c = clips.get(clip_id)
+            if not c:
+                return
+            v = c.setdefault("variants", {})
+            v[template_id] = {**v.get(template_id, {}), **fields}
+            save_clips()
+
+    S.mark_variant = mark_variant
+
+    def get_clip(clip_id: str) -> dict:
+        with lock:
+            return dict(clips.get(clip_id) or {})
+
+    # the social team's templates and what has been learnt from views (UGC social quests)
+    from app.social.config import SOCIAL_PATH, load_social
+    from app.social.learning import SocialState
+    S.social = load_social(social_path or SOCIAL_PATH, festival=backend.config)
+    S.social_state = SocialState(clips_json.parent / "social_state.json", [t["id"] for t in S.social.templates])
+
     if getattr(backend, "mode", "") == "real":
         from app.clips import ClipPipeline
-        S.pipeline = ClipPipeline(backend.config, clips_json.parent / "edits", mark_clip, tracks_dir=tracks_dir)
+        S.pipeline = ClipPipeline(backend.config, clips_json.parent / "edits", mark_clip, tracks_dir=tracks_dir,
+                                  social=S.social, state=S.social_state, mark_variant=mark_variant, get_clip=get_clip)
         S.process_clip = S.pipeline
 
     def fan_clip(sid: str) -> dict | None:
@@ -365,7 +391,10 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
         c = mine[-1]
         url = f"/api/fan/{sid}/edit/{c['clip_id']}" if c.get("edit_path") and c["status"] == "ready" else None
         status = "checking" if c.get("checking") and c["status"] == "received" else c["status"]
-        return {"clip_id": c["clip_id"], "quest_id": c["quest_id"], "status": status, "message": c.get("message", ""), "edit_url": url}
+        selected = bool(c["status"] == "ready" and (c.get("social") or {}).get("eligible"))
+        msg = "Your clip made the selection." if selected else c.get("message", "")
+        return {"clip_id": c["clip_id"], "quest_id": c["quest_id"], "status": status, "message": msg, "edit_url": url,
+                "selected": selected}
 
     def sc_tracks() -> list[dict]:
         out = []
@@ -440,6 +469,8 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
         p["fans_joined"] = len(sessions)
         p["sponsors"] = [{"id": s["id"], "name": s["name"]} for s in backend.config.get("sponsors", [])]
         p["history"] = {z: list(h) for z, h in history.items()}
+        p.setdefault("stats", {})["clips_social"] = {"simulated": False, "value": sum(
+            1 for c in clips.values() if c.get("consent") is True and (c.get("social") or {}).get("eligible"))}
         return p
 
     def fan_payload(sid: str) -> dict:
@@ -519,7 +550,7 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
         resp = await call_next(request)
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["Referrer-Policy"] = "no-referrer"
-        if request.url.path in ("/", "/fan", "/artist", "/soundcheck") or request.url.path.startswith("/sponsor/") or request.url.path.startswith("/assets/"):
+        if request.url.path in ("/", "/fan", "/artist", "/soundcheck", "/social") or request.url.path.startswith("/sponsor/") or request.url.path.startswith("/assets/"):
             resp.headers["Cache-Control"] = "no-store"
         return resp
 
@@ -595,6 +626,12 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
             metrics.playing = None
         metrics.log(f"soundcheck_{ev}", None, track=stem)
         return {"ok": True, "logged": metrics.enabled}
+
+    @app.get("/social")
+    async def social_page(request: Request):
+        if not org_ok(request):
+            return deny_org()
+        return keep_token(request) or page("social.html")
 
     @app.get("/sponsor/{sponsor_id}")
     async def sponsor_page(sponsor_id: str, request: Request):
@@ -824,6 +861,149 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
             return err(404, "not_found")
         return serve_file(c.get("poster_path"), "image/jpeg", f"poster-{clip_id[:8]}.jpg")
 
+    # ---- social pack (UGC social quests) ----------------------------------------------------
+    def social_state_payload() -> dict:
+        st = S.social_state
+        stats = st.stats()
+        tpls = {t["id"]: t for t in S.social.templates}
+        templates = [{"id": t["id"], "name": t["name"], "description": t["description"], "params": t["params"],
+                      **{k: (round(v, 2) if isinstance(v, float) else v) for k, v in stats[t["id"]].items()}}
+                     for t in S.social.templates]
+        with lock:
+            recs = [dict(c) for c in clips.values() if c.get("consent") is True]
+        recs.sort(key=lambda c: -(c.get("created") or 0))
+        out_clips = []
+        for c in recs:
+            soc = c.get("social") or {}
+            vs = c.get("variants") or {}
+            ready = [tid for tid, v in vs.items() if v.get("status") == "ready"]
+            recs_ = {r["template_id"]: r["why"] for r in st.recommend(ready)}
+            variants = []
+            for tid in [t for t in tpls if t in vs] + [t for t in vs if t not in tpls]:
+                v, o = vs[tid], st.obs(c["clip_id"], tid) or {}
+                variants.append({"template_id": tid, "template_name": (tpls.get(tid) or {}).get("name", tid), "status": v.get("status"),
+                                 "reason": v.get("reason"), "note": v.get("note"), "note_source": v.get("note_source"),
+                                 "recommended": tid in recs_, "why": recs_.get(tid), "posted": bool(o.get("posted")),
+                                 "views": o.get("views"), "sim": bool(o.get("sim")),
+                                 "url": f"/api/social/variant/{c['clip_id']}/{tid}" if v.get("status") == "ready" else None})
+            out_clips.append({"clip_id": c["clip_id"], "artist": c.get("artist"), "song": c.get("song") or "",
+                              "fan_label": c.get("fan_name") or "Fan", "score": float((c.get("scores") or {}).get("score", 0.0)),
+                              "status": c.get("status"), "eligible": bool(soc.get("eligible")), "reason": soc.get("reason"),
+                              "excluded": bool(c.get("social_excluded")),
+                              "poster_url": f"/api/artist/poster/{c['clip_id']}" if c.get("poster_path") else None,
+                              "variants": variants})
+        scorer = getattr(getattr(S.pipeline, "scorer", None), "source", "local")
+        sets = {s["id"]: s for s in backend.config.get("timetable", [])}
+        zones = {z["id"]: z["name"] for z in backend.config.get("zones", [])}
+        quests = []
+        for q in S.social.quests:
+            s = sets.get(q.get("set_id") or "")
+            where = f"During {s['artist']}, {zones.get(s['zone_id'], s['zone_id'])}" if s else zones.get(q.get("zone_id") or "", q.get("zone_id") or "")
+            quests.append({**q, "where": where})
+        return {"templates": templates, "clips": out_clips, "quests": quests, "sim_active": st.has_sim(),
+                "problems": list(S.social.problems), "scorer": scorer,
+                "rendering": bool(S.pipeline is not None and not S.pipeline.variants_idle()),
+                "festival": backend.config.get("festival", "Festival")}
+
+    async def json_body(request: Request):
+        try:
+            body = await request.json()
+        except Exception:  # noqa: BLE001
+            return None
+        return body if isinstance(body, dict) else None
+
+    @app.get("/api/social/state")
+    async def social_state(request: Request):
+        if not org_ok(request):
+            return deny_org()
+        return await asyncio.to_thread(social_state_payload)
+
+    @app.post("/api/social/template/{tid}")
+    async def social_template(tid: str, request: Request):
+        if not org_ok(request):
+            return deny_org()
+        if not S.social.template(tid):
+            return err(404, "unknown_template", tid)
+        body = await json_body(request)
+        if body is None or not isinstance(body.get("enabled"), bool):
+            return err(400, "bad_body", "Send {\"enabled\": true or false}.")
+        S.social_state.set_enabled(tid, body["enabled"])
+        return {"ok": True, "id": tid, "enabled": body["enabled"]}
+
+    @app.post("/api/social/clip/{clip_id}")
+    async def social_clip(clip_id: str, request: Request):
+        if not org_ok(request):
+            return deny_org()
+        if clip_id not in clips:
+            return err(404, "unknown_clip", clip_id)
+        body = await json_body(request)
+        if body is None or not isinstance(body.get("excluded"), bool):
+            return err(400, "bad_body", "Send {\"excluded\": true or false}.")
+        mark_clip(clip_id, social_excluded=body["excluded"])
+        return {"ok": True, "clip_id": clip_id, "excluded": body["excluded"]}
+
+    @app.post("/api/social/views")
+    async def social_views(request: Request):
+        if not org_ok(request):
+            return deny_org()
+        body = await json_body(request)
+        if body is None:
+            return err(400, "bad_body", "Send a JSON object.")
+        cid, tid, posted, views = body.get("clip_id"), body.get("template_id"), body.get("posted"), body.get("views")
+        with lock:
+            c = clips.get(cid) if isinstance(cid, str) else None
+            v = ((c or {}).get("variants") or {}).get(tid) if isinstance(tid, str) else None
+            ok_clip = bool(c and c.get("consent") is True and v and v.get("status") == "ready")
+        if not ok_clip:
+            return err(400, "unknown_variant", "No ready variant with that clip and template.")
+        if not isinstance(posted, bool):
+            return err(400, "bad_posted", "posted must be true or false.")
+        if views is not None and (not isinstance(views, int) or isinstance(views, bool) or not 0 <= views <= 1_000_000_000):
+            return err(400, "bad_views", "Views must be a whole number from 0 to 1,000,000,000.")
+        S.social_state.set_obs(cid, tid, posted, views, sim=False)
+        return {"ok": True}
+
+    def social_records() -> list[dict]:
+        """Clips that may go to the social team: consent, eligible, not left out."""
+        with lock:
+            return [dict(c) for c in clips.values() if c.get("consent") is True and (c.get("social") or {}).get("eligible")
+                    and not c.get("social_excluded")]
+
+    @app.post("/api/social/simulate")
+    async def social_simulate(request: Request):
+        if not org_ok(request):
+            return deny_org()
+        from app.social.sim import simulate_24h
+        added = await asyncio.to_thread(simulate_24h, S.social_state, social_records())
+        return {"ok": True, "added": added, "favourite": S.social_state.sim_favourite}
+
+    @app.post("/api/social/clear_sim")
+    async def social_clear_sim(request: Request):
+        if not org_ok(request):
+            return deny_org()
+        return {"ok": True, "removed": S.social_state.clear_sim()}
+
+    @app.get("/api/social/pack.zip")
+    async def social_pack(request: Request):
+        if not org_ok(request):
+            return deny_org()
+        from app.social.export import NothingToPack, build_pack
+        out = clips_json.parent / "packs" / "Day-1.zip"
+        try:
+            await asyncio.to_thread(build_pack, social_records(), S.social_state, S.social, backend.config.get("festival", "Festival"), out)
+        except NothingToPack:
+            return err(409, "nothing_to_pack", "No clip is ready for the pack yet.")
+        return FileResponse(out, media_type="application/zip", filename="Day-1.zip")
+
+    @app.get("/api/social/variant/{clip_id}/{tid}")
+    async def social_variant(clip_id: str, tid: str, request: Request):
+        if not org_ok(request):
+            return deny_org()
+        v = ((clips.get(clip_id) or {}).get("variants") or {}).get(tid)
+        if not v or v.get("status") != "ready":
+            return err(404, "not_found")
+        return serve_file(v.get("path"), "video/mp4", f"{clip_id[:8]}-{tid}.mp4")
+
     @app.get("/api/sponsor/{sid}")
     async def sponsor_api(sid: str, request: Request):
         if not org_ok(request):
@@ -914,7 +1094,7 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
         return out
 
     # ---- test phone: an organizer-only fan the organizer can stand in any area ---------------
-    @app.get("/phone")
+    @app.get("/phonesim")
     async def phone_page(request: Request):
         if not org_ok(request):
             return deny_org()
@@ -1006,6 +1186,9 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
         act = st.get("active")
         if not act or act["quest_id"] != qid or act["proof"] != "clip":
             return err(409, "no_active_quest", "Accept a filming quest first.")
+        if request.query_params.get("consent") != "1":     # before any byte of the body is read
+            return err(400, "consent_required", "Tick the box to let the festival post your clip.")
+        consent_at = time.time()
         t_req = time.perf_counter()
         playing_now = metrics.playing
         cl = request.headers.get("content-length")
@@ -1109,6 +1292,7 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
                               "set_id": quest.get("set_id"), "artist": None, "song": None, "confidence": None,
                               "runner_up_ratio": None, "position_ambiguous": False, "scores": None, "poster_path": None,
                               "render_s": None, "error": None, "checking": has_editor,
+                              "consent": True, "consent_at": consent_at,
                               "status": "received", "message": "Checking your clip..." if has_editor else "Clip received.",
                               "path": str(path), "size": fsize, "duration": probe["duration"],
                               "at": time.time(), "created": time.time(), "edit_path": None}
