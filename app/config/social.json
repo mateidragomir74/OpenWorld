@@ -1,0 +1,22 @@
+{
+  "live_variants": 4,
+  "opusclip": {"send": "none"},
+  "quests": [
+    {"id": "sq_chorus_nova", "title": "Film the chorus at Main Stage", "body": "Hold your phone upright and film 15 seconds of the chorus. The best ones get posted by the festival.", "set_id": "set_nova"},
+    {"id": "sq_miru_crowd", "title": "Show us the crowd for Miru", "body": "Turn around and film the crowd singing for 15 seconds. Upright, steady hands.", "set_id": "set_miru"},
+    {"id": "sq_ilea_lights", "title": "Catch the lights for ILEA", "body": "Film the stage lights and the crowd in one 15 second shot.", "set_id": "set_ilea"}
+  ],
+  "templates": [
+    {"id": "classic",      "name": "Classic",        "description": "15 s, a cut every 4 beats, caption at the bottom", "params": {}},
+    {"id": "quick_hit",    "name": "Quick hit",      "description": "7 s, fast cuts, hook on top",   "params": {"duration_s": 7, "beats_per_shot": 2, "punch_in": 1.3, "caption_style": "top_hook", "hook_text": "Wait for the drop"}},
+    {"id": "slow_burn",    "name": "Slow burn",      "description": "30 s from the start, long shots", "params": {"duration_s": 30, "beats_per_shot": 8, "punch_in": 1.0, "start_at": "start"}},
+    {"id": "raw_crowd",    "name": "Raw crowd",      "description": "15 s with the clip's own sound, no caption", "params": {"punch_in": 1.0, "audio": "own", "caption_style": "none"}},
+    {"id": "hook_first",   "name": "Hook first",     "description": "15 s, fast cuts, hook on top",  "params": {"beats_per_shot": 2, "caption_style": "top_hook", "hook_text": "You had to be there"}},
+    {"id": "from_the_top", "name": "From the top",   "description": "15 s from where the clip starts", "params": {"start_at": "start"}},
+    {"id": "raw_seven",    "name": "Raw seven",      "description": "7 s, own sound, hook on top",   "params": {"duration_s": 7, "beats_per_shot": 2, "audio": "own", "caption_style": "top_hook", "hook_text": "Sound on"}},
+    {"id": "long_raw",     "name": "Long raw",       "description": "30 s, own sound, long shots",   "params": {"duration_s": 30, "beats_per_shot": 8, "punch_in": 1.0, "audio": "own", "start_at": "start"}},
+    {"id": "punchy",       "name": "Punchy",         "description": "15 s, fast cuts, strong zoom, no caption", "params": {"beats_per_shot": 2, "punch_in": 1.3, "caption_style": "none"}},
+    {"id": "wide_calm",    "name": "Wide and calm",  "description": "15 s, long shots, hook on top", "params": {"beats_per_shot": 8, "punch_in": 1.0, "caption_style": "top_hook", "hook_text": "One chorus, ten thousand voices", "start_at": "start"}},
+    {"id": "play_count",   "name": "Play count",     "description": "15 s, long shots, listening-stats card and \"I remember one more\" line", "params": {"beats_per_shot": 8, "punch_in": 1.0, "caption_style": "stats_card"}}
+  ]
+}

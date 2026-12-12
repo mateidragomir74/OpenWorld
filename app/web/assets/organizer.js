@@ -125,7 +125,8 @@ function counters(s) {
   if (!box.children.length) box.innerHTML = items.map((i) => `<div class="ctr" id="c-${i[0]}"></div>`).join('');
   for (const [id, label, val, kind, raw] of items) {
     const e = $('#c-' + id);
-    patch(e, `<div class="lbl"><span class="t" title="${esc(label)}">${esc(label)}</span>${kind ? chip(kind) : ''}</div><div class="val num">${val}</div>`);
+    const note = id === 'clips' && st.clips_social ? `<div class="ctr-note">${fmt(st.clips_social.value)} selected for social</div>` : '';
+    patch(e, `<div class="lbl"><span class="t" title="${esc(label)}">${esc(label)}</span>${kind ? chip(kind) : ''}</div><div class="val num">${val}</div>${note}`);
     prevCounters[id] = raw;
   }
 }
@@ -183,7 +184,8 @@ const ladder = (q, draft) => `<ul class="ladder">${q.tiers.map((t, i) => {
 const route = (q) => q.source.id === q.dest.id
   ? `<div class="croute"><b>${esc(q.dest.name)}</b><span class="walk">stay and film</span></div>`
   : `<div class="croute"><b>${esc(q.source.name)}</b><span class="to">&rarr;</span><b>${esc(q.dest.name)}</b><span class="walk">${q.walk_min} min walk</span></div>`;
-const draftTag = (q) => `<span class="tag ${q.drafted_by === 'llm' ? 'llm' : ''}">${q.drafted_by === 'llm' ? (q.kind === 'go' ? 'AI pick' : 'AI draft') : 'Template'}</span>`;
+const draftTag = (q) => (q.drafted_by === 'social' ? '<span class="tag social">Social team</span>'
+  : `<span class="tag ${q.drafted_by === 'llm' ? 'llm' : ''}">${q.drafted_by === 'llm' ? (q.kind === 'go' ? 'AI pick' : 'AI draft') : 'Template'}</span>`);
 const kindLabel = (q) => (q.kind === 'film' ? 'Clip quest, proof is a video' : 'Walk quest, proof is a wristband tap');
 
 let crowdedQueue = false;

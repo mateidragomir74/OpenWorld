@@ -6,11 +6,20 @@ stays "received" until a thread is free). It never raises into the server on its
 record "failed" with the reason when an exception comes out.
 
 `build_pack(records, sets, ...)` is a pure function used by GET /api/artist/pack.
+
+Social variants (UGC social quests, app/social/): when the pipeline has social templates and a clip is eligible
+(consent, score >= min_score, filed under a timetable set, not "needs_check"), the clip is rendered once per template.
+The fan's variant (first of SocialState.render_order()) is rendered inline and becomes the fan's edit; the others go to
+one extra worker thread with a priority queue: the next live_variants - 1 at priority 0, the rest at priority 1, and
+priority-1 jobs wait while new clips are queued or being edited. A clip that is not eligible gets today's single edit.
 """
 from __future__ import annotations
 
 import hashlib
+import itertools
+import queue
 import subprocess
+import threading
 from concurrent.futures import ThreadPoolExecutor
 import time
 from pathlib import Path
@@ -57,7 +66,8 @@ class ClipPipeline:
     manages_status = True        # the server leaves the "editing" status to us (a clip waiting for a slot is not editing yet)
 
     def __init__(self, config: dict, edits_dir: Path, mark: Callable[..., None], tracks_dir: Path | None = None,
-                 workers: int = MAX_WORKERS):
+                 workers: int = MAX_WORKERS, social=None, state=None, mark_variant: Callable[..., None] | None = None,
+                 scorer=None, get_clip: Callable[[str], dict] | None = None):
         self.config = config
         self.edits_dir = Path(edits_dir)
         self.edits_dir.mkdir(parents=True, exist_ok=True)
@@ -67,6 +77,32 @@ class ClipPipeline:
         self.sets = timetable_sets(config)
         self.festival = config.get("festival", "Festival")
         self.day = "Day 1"
+        # social variants
+        self.social, self.state, self.get_clip = social, state, get_clip
+        self.mark_variant = mark_variant or (lambda *a, **k: None)
+        if scorer is None and social is not None:
+            from app.social.virality import make_scorer
+            scorer = make_scorer(social)
+        self.scorer = scorer
+        self._vq: queue.PriorityQueue = queue.PriorityQueue()
+        self._vseq = itertools.count()
+        self._vlock = threading.Lock()
+        self._outstanding = 0          # variant jobs queued or rendering
+        self._clip_jobs = 0            # clips inside __call__ right now
+        self._worker: threading.Thread | None = None
+
+    @property
+    def social_on(self) -> bool:
+        return bool(self.social is not None and self.state is not None and self.social.templates)
+
+    def variants_idle(self) -> bool:
+        """No variant queued and none rendering."""
+        with self._vlock:
+            return self._outstanding == 0
+
+    def _clips_busy(self) -> bool:
+        wq = getattr(self.executor, "_work_queue", None)
+        return self._clip_jobs > 0 or bool(wq is not None and wq.qsize() > 0)
 
     # ------------------------------------------------------------------ tracks
     def tracks(self) -> dict[str, dict]:
@@ -89,7 +125,77 @@ class ClipPipeline:
 
     # ------------------------------------------------------------------ main entry
     def __call__(self, clip_id: str, path: str, quest: dict, fan: dict) -> dict:
-        return self._run(clip_id, path, quest, fan)
+        with self._vlock:
+            self._clip_jobs += 1
+        try:
+            return self._run(clip_id, path, quest, fan)
+        finally:
+            with self._vlock:
+                self._clip_jobs -= 1
+
+    # ------------------------------------------------------------------ social
+    def eligibility(self, clip_id: str, info: dict) -> dict:
+        """{"eligible", "reason"}; reason is the first of no_consent, below_threshold, no_artist, needs_check."""
+        rec = (self.get_clip(clip_id) if self.get_clip else None) or {}
+        min_score = getattr(self.social, "min_score", 0.35) if self.social is not None else 0.35
+        if rec.get("consent") is not True:
+            reason = "no_consent"
+        elif float(info["scores"].get("score", 0.0)) < min_score:
+            reason = "below_threshold"
+        elif info["set_id"] == MOMENTS_ID:
+            reason = "no_artist"
+        elif rec.get("review") == "needs_check":
+            reason = "needs_check"
+        else:
+            reason = None
+        return {"eligible": reason is None, "reason": reason}
+
+    def _render_variant(self, clip_id, tid, path, track, caption, info) -> dict | None:
+        """Render one template variant, score it, record it. The make_edit result when it is ready, else None."""
+        from app.media import autoedit
+        tpl = self.social.template(tid)
+        if tpl is None or tid not in self.state.enabled():
+            self.mark_variant(clip_id, tid, status="skipped", reason="disabled")
+            return None
+        out = self.edits_dir / clip_id / f"{tid}.mp4"
+        self.mark_variant(clip_id, tid, status="rendering")
+        try:
+            res = autoedit.make_edit([path], track, out, caption, template=tpl["params"])
+        except autoedit.TemplateSkipped as e:
+            self.mark_variant(clip_id, tid, status="skipped", reason=e.reason)
+            return None
+        except Exception as e:  # noqa: BLE001
+            self.mark_variant(clip_id, tid, status="failed", reason=type(e).__name__)
+            return None
+        sc = self.scorer.score(str(out), {"scores": info["scores"]})
+        self.state.add_note(tid, sc["note"])
+        self.mark_variant(clip_id, tid, status="ready", reason=None, path=str(out), audio=res.get("audio"), note=sc["note"],
+                          note_source=sc["source"], components=sc.get("components"), render_s=round(float(res["render_s"]), 2))
+        return res
+
+    def _ensure_worker(self) -> None:
+        if self._worker is None or not self._worker.is_alive():
+            self._worker = threading.Thread(target=self._work, name="clip-variants", daemon=True)
+            self._worker.start()
+
+    def _queue_variant(self, prio: int, job: tuple) -> None:
+        with self._vlock:
+            self._outstanding += 1
+        self._vq.put((prio, next(self._vseq), job))
+        self._ensure_worker()
+
+    def _work(self) -> None:
+        while True:
+            prio, _, job = self._vq.get()
+            try:
+                while prio > 0 and self._clips_busy():      # background variants give way to new clips
+                    time.sleep(0.5)
+                self._render_variant(*job)
+            except Exception:  # noqa: BLE001
+                pass
+            finally:
+                with self._vlock:
+                    self._outstanding -= 1
 
     def _run(self, clip_id: str, path: str, quest: dict, fan: dict) -> dict:
         from app.media import audio_match, autoedit, rank
@@ -128,18 +234,38 @@ class ClipPipeline:
             "scores": {k: round(float(scores.get(k, 0.0)), 4) for k in (*SCORE_KEYS, "score")},
             "match_note": match_error,
         }
-        self.mark(clip_id, status="editing", message="Making your edit...", **info)
+        social = self.eligibility(clip_id, info) if self.social_on else None
+        self.mark(clip_id, status="editing", message="Making your edit...", **info, **({"social": social} if social else {}))
 
         out = self.edits_dir / f"{clip_id}.mp4"
         caption = {"artist": filed["artist"] if filed else self.festival, "song": info["song"], "festival": self.festival,
                    "day": self.day, "hook": pick_hook(clip_id)}
-        res = autoedit.make_edit([path], matched and match["track"], out, caption, duration=15.0)
+        track = matched and match["track"]
+        fan_edit = None
+        if social and social["eligible"]:
+            order = self.state.render_order()
+            for tid in order:
+                self.mark_variant(clip_id, tid, status="queued", reason=None, path=None, audio=None, note=None,
+                                  note_source=None, components=None, render_s=None)
+            for k, tid in enumerate(order):
+                res = self._render_variant(clip_id, tid, path, track, caption, info)
+                if res:
+                    fan_edit = self.edits_dir / clip_id / f"{tid}.mp4"
+                    live = max(1, int(self.social.live_variants))
+                    for j, rest in enumerate(order[k + 1:], start=1):
+                        self._queue_variant(0 if j < live else 1, (clip_id, rest, path, track, caption, info))
+                    break
+        if fan_edit is not None:
+            out = fan_edit
+        else:
+            res = autoedit.make_edit([path], track, out, caption, duration=15.0)
         poster = self.edits_dir / f"{clip_id}.jpg"
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-nostdin", "-ss", "3", "-i", str(out), "-frames:v", "1",
                         "-vf", "scale=360:-2", "-q:v", "4", str(poster)], capture_output=True, timeout=60)
         self.mark(clip_id, poster_path=str(poster) if poster.is_file() else None, render_s=round(float(res["render_s"]), 2),
                   edit_width=res.get("width"), edit_height=res.get("height"), total_s=round(time.time() - t0, 2))
-        return {"edit_path": str(out), "message": "Your edit is ready."}
+        selected = bool(social and social["eligible"])
+        return {"edit_path": str(out), "message": "Your clip made the selection." if selected else "Your edit is ready."}
 
 
 # ------------------------------------------------------------------------------ pack
@@ -182,4 +308,4 @@ def build_pack(records: list[dict], sets: list[dict], festival: str, day: str = 
               "fans_filmed": len({c.get("fan_id") for c in records}), "edits_failed": sum(1 for c in records if c.get("status") == "failed"),
               "edits_pending": sum(1 for c in records if c.get("status") in ("received", "editing"))}
     return {"festival": festival, "day": day, "totals": totals, "sets": out,
-            "rights_note": "Submitting a clip includes the uploader's permission to use it. That permission does not cover other people visible in the shot."}
+            "rights_note": "Each uploader ticked 'The festival may post my clip'. That permission does not cover other people visible in the shot."}

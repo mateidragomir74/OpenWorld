@@ -162,7 +162,7 @@ def fan(tag, tastes, start_after):
             return
         time.sleep(FILM_S + UPLOAD_S)                                  # films 15 s, then a slow mobile upload
         t = time.time()
-        up = h.post(f"{BASE}/api/fan/{me['sid']}/clip/{o['id']}", files={"file": (CLIP.name, CLIP.read_bytes(), "video/mp4")})
+        up = h.post(f"{BASE}/api/fan/{me['sid']}/clip/{o['id']}?consent=1", files={"file": (CLIP.name, CLIP.read_bytes(), "video/mp4")})
         me["upload"], me["uploaded_s"] = up.status_code, round(clock(), 1)
         note("fan B", f"clip uploaded ({up.status_code})")
         ready = wait(lambda: (lambda cl: cl if cl and cl.get("status") in ("ready", "failed") else None)(h.get(f"{BASE}/api/fan/{me['sid']}/state").json().get("clip")), 120, 0.5)
@@ -181,7 +181,7 @@ t_setup = time.time()
 c.post(f"{BASE}/api/scenario/reset", params={"k": ORG})
 cam = wait(lambda: (lambda x: x if x["camera"].get("available") and any(a.get("count") for a in x["camera"].get("areas", [])) else None)(snap()), 90)
 c.post(f"{BASE}/api/scenario/bar_nord_idle", params={"k": ORG})
-ready = wait(lambda: (lambda d: d if any(q["proof"] == "tap" for q in d) and any(q["proof"] == "clip" for q in d) and any(q["drafted_by"] == "llm" for q in d) else None)(snap()["quests"]["drafts"]), 120)
+ready = wait(lambda: (lambda d: d if any(q["proof"] == "tap" for q in d) and any(q["proof"] == "clip" and q["drafted_by"] != "social" for q in d) and any(q["drafted_by"] == "llm" for q in d) else None)(snap()["quests"]["drafts"]), 120)
 setup_s = round(time.time() - t_setup, 1)
 print(f"scene set in {setup_s} s (camera: {bool(cam)}, drafts with model wording: {bool(ready)})", flush=True)
 if not ready:
@@ -202,7 +202,7 @@ beat("1 map", need=lambda: (lambda s: zone(s, "main_front")["fill"] >= 0.85 and 
 def approve_both():
     drafts = snap()["quests"]["drafts"]
     go = next((q for q in drafts if q["proof"] == "tap" and q["source"]["id"] == "main_front"), None) or next(q for q in drafts if q["proof"] == "tap")
-    film = next((q for q in drafts if q["film_type"] == "dispersal_angle"), None) or next(q for q in drafts if q["proof"] == "clip")
+    film = next((q for q in drafts if q["film_type"] == "dispersal_angle"), None) or next(q for q in drafts if q["proof"] == "clip" and q["drafted_by"] != "social")
     time.sleep(8.0)                                                    # two sentences in, the presenter reaches for the first quest
     time.sleep(CLICK_S + TYPE_TITLE_S + CLICK_S)                       # Edit, retype the title, Approve with changes
     r = c.post(f"{BASE}/api/quests/{go['id']}/approve", params={"k": ORG}, json={"title": EDITED})

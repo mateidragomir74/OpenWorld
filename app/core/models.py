@@ -85,6 +85,7 @@ class Quest:
     approved_by: str | None = None  # "organizer" | "autopilot"
     reason: str = ""  # one line on why this place and this payer (rules or model)
     option_id: str | None = None  # "<zone_id>:<sponsor_id or venue>"
+    social_id: str | None = None  # id of the social team's quest in app/config/social.json (drafted_by "social")
 
     @property
     def reward(self) -> Reward:
@@ -132,5 +133,6 @@ def quest_public(q: Quest) -> dict:
         "drafted_by": q.drafted_by,
         "reason": q.reason,
         "option_id": q.option_id,
+        "social_id": q.social_id,
         "simulated": True,
     }

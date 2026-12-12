@@ -215,3 +215,4 @@ h2 { font-family: var(--disp); font-weight: 600; font-size: 1.05rem; letter-spac
 .demo-links a { color: var(--accent); text-decoration: none; font-size: 0.85rem; padding: 0.3rem 0.6rem; border: 1px solid var(--line); border-radius: 0.35rem; background: #14212d; }
 .demo-links a:hover, .demo-links a:focus-visible { border-color: var(--accent); }
 .demo[open] .demo-btns { padding-bottom: 2rem; }
+.ctr-note { color: var(--dim); font-size: 0.72rem; margin-top: 0.1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -776,3 +776,66 @@ def test_approve_with_edits_after_model_pick():
     e.engine.revise_draft(q.id, dict(PICK))
     e.engine.approve(q.id, edits={"title": "Typed by the organizer"})
     assert q.status == "active" and q.dest_zone == "food_court" and q.title == "Typed by the organizer"
+
+
+# ------------------------------------------------------------ social team quests (UGC)
+SQ1 = {"id": "sq1", "title": "Film the chorus at Main Stage", "body": "Fifteen seconds, upright.", "set_id": "set_nova", "zone_id": None}
+
+
+def test_social_quest_is_drafted_during_its_set_with_the_teams_words():
+    e = calm()
+    e.engine.social_quests = [dict(SQ1)]
+    e.step(15, use_crowd=False)                                         # set_nova runs from minute 0
+    q = next(q for q in e.world.quests.values() if q.social_id == "sq1")
+    assert (q.title, q.body, q.drafted_by, q.film_type, q.proof) == ("Film the chorus at Main Stage", "Fifteen seconds, upright.", "social", "drop_your_clip", "clip")
+    assert q.set_id == "set_nova" and q.dest_zone == "main_front" and q.status == "draft"
+    assert quest_public(q)["social_id"] == "sq1" and q.reason == "Written by the social team" and q.variants == {}
+    for _ in range(5):
+        e.step(15, use_crowd=False)
+    assert sum(1 for q in e.world.quests.values() if q.social_id == "sq1") == 1          # once only
+
+
+def test_unapproved_social_draft_gives_way_to_the_after_set_quest():
+    e = calm()
+    e.engine.social_quests = [dict(SQ1)]
+    e.step(15, use_crowd=False)
+    sq = next(q for q in e.world.quests.values() if q.social_id == "sq1")
+    e.scenario.apply("set_ends")
+    e.step(15, use_crowd=False)
+    assert sq.status == "rejected" and sq.closed_reason == "expired"
+    auto = [q for q in e.world.quests.values() if q.set_id == "set_nova" and q.film_type == "drop_your_clip" and q.social_id is None]
+    assert len(auto) == 1 and auto[0].status == "draft" and auto[0].drafted_by != "social"
+
+
+def test_approved_social_quest_runs_its_course_past_the_set_end():
+    e = calm()
+    e.engine.social_quests = [dict(SQ1)]
+    e.step(15, use_crowd=False)
+    sq = next(q for q in e.world.quests.values() if q.social_id == "sq1")
+    assert e.engine.approve(sq.id)["ok"]
+    e.scenario.apply("set_ends")
+    e.step(15, use_crowd=False)
+    assert sq.status == "active"
+
+
+def test_zone_only_social_quest_and_no_social_quests():
+    e = calm()
+    e.engine.social_quests = [{"id": "sq2", "title": "Film the food court", "body": "b", "set_id": None, "zone_id": "food_court"}]
+    e.step(15, use_crowd=False)
+    q = next(q for q in e.world.quests.values() if q.social_id == "sq2")
+    assert q.set_id is None and q.dest_zone == q.source_zone == "food_court" and q.drafted_by == "social"
+
+    def run(social):
+        env = calm(seed=3)
+        env.engine.social_quests = social
+        for _ in range(30):
+            env.step(15, use_crowd=False)
+        return [(q.kind, q.film_type, q.source_zone, q.dest_zone, q.status, q.title) for q in env.world.quests.values()]
+    assert run([]) == run([])
+    base = run([])
+    social = [x for x in run([dict(SQ1)])]
+    assert len(social) >= len(base)
+
+
+def test_engine_has_no_social_quests_by_default():
+    assert calm().engine.social_quests == []

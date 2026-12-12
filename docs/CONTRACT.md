@@ -234,20 +234,24 @@ def find_offset(clip_path, track_path) -> dict     # {"offset_s", "confidence", 
 def match_track(clip_path, track_paths: list) -> dict   # {"track": path | None, "offset_s", "confidence", "runner_up_ratio"}; None below the match threshold
 
 # media/autoedit.py
-def make_edit(clip_paths, track_path, out_path, caption: dict, duration=15.0) -> dict
-    # {"out_path", "offset_s", "cuts": [seconds], "render_s", "width", "height"}
+def make_edit(clip_paths, track_path, out_path, caption: dict, duration=15.0, template: dict | None = None) -> dict
+    # {"out_path", "offset_s", "cuts": [seconds], "render_s", "width", "height"}; with a template also "audio": "clean"|"own"
+    # template keys (TEMPLATE_DEFAULTS fills the rest): duration_s 7|15|30, beats_per_shot 2|4|8, punch_in 1.0|1.15|1.3,
+    # audio clean|own, caption_style bottom|top_hook|none, hook_text (<=40), start_at drop|start.
+    # raises TemplateSkipped(reason) with reason "no_track" (clean audio, no matched track) or "clip_too_short" (< 0.6 x duration)
 
 # media/rank.py
 def score_clip(path) -> dict                       # {"steadiness", "sharpness", "audio_energy", "motion", "score"}
+def audio_energy(path, max_s=45.0) -> float        # 0..1 loudness of the first max_s seconds
 ```
 
 Edits are 1080×1920, H.264 + AAC, 30 fps, with the caption and a visible "AI-edited" tag burned in.
 
 ## Server (`server.py`)
 
-- Pages: `/` organizer, `/fan` fan (needs `?j=<join token>`), `/artist`, `/sponsor/{id}`.
+- Pages: `/` organizer, `/fan` fan (needs `?j=<join token>`), `/artist`, `/sponsor/{id}`, `/social`.
 - WebSockets: `/ws/organizer`, `/ws/fan/{session_id}`. Each sends a full snapshot on connect, then events.
-- REST: `POST /api/fan/join`, `POST /api/fan/{sid}/accept/{qid}`, `POST /api/fan/{sid}/complete/{qid}`, `POST /api/fan/{sid}/clip/{qid}` (multipart), `POST /api/quests/{qid}/approve`, `POST /api/quests/{qid}/reject`, `POST /api/autopilot`, `POST /api/scenario/{name}`, `GET /api/snapshot`, `GET /api/artist/pack`, `GET /api/sponsor/{id}`, `GET /camera.mjpg`, `GET /qr.png`.
+- REST: `POST /api/fan/join`, `POST /api/fan/{sid}/accept/{qid}`, `POST /api/fan/{sid}/complete/{qid}`, `POST /api/fan/{sid}/clip/{qid}?consent=1` (multipart), `POST /api/quests/{qid}/approve`, `POST /api/quests/{qid}/reject`, `POST /api/autopilot`, `POST /api/scenario/{name}`, `GET /api/snapshot`, `GET /api/artist/pack`, `GET /api/sponsor/{id}`, `GET /camera.mjpg`, `GET /qr.png`.
 - A one-second loop runs the scenario, the tap feed and the engine, then broadcasts.
 - The fan side is reachable from the public internet during demos. Joining needs the token from the QR code. Uploads are capped at 80 MB, must be video, and are checked with `ffprobe` before any processing. Organizer, artist and sponsor routes need the organizer token.
 
@@ -312,7 +316,8 @@ offers[]     {id, title, body (in the fan's taste variant), kind, proof, film_ty
 active       null | {quest_id, title, body, dest_id, dest_name, walk_min, proof, film_type, seconds_left,
                      reward:{label, kind, tier, tiers}}
 last_result  null | {id, quest_title, reward_label, level, level_up}   # id increases; the UI shows each id once
-clip         null | {clip_id, quest_id, status: "checking"|"received"|"editing"|"ready"|"failed", message, edit_url|null}
+clip         null | {clip_id, quest_id, status: "checking"|"received"|"editing"|"ready"|"failed", message, edit_url|null, selected}
+                     # selected: the clip is ready and eligible for the social pack; message is then "Your clip made the selection."
                      # "received" = clip accepted and reward given, no editor attached (the default until media/autoedit is plugged into server.process_clip)
 tastes_available[]   (join screen)
 ```
@@ -321,7 +326,7 @@ tastes_available[]   (join screen)
 
 `GET /api/fan/config?j=<join token>` returns `{tastes, festival}` for the join screen. `POST /api/fan/join {token, tastes[<=2], sid?}` returns `{sid, state}` (`state` is a fan payload); a valid `sid` re-attaches to the same fan without needing the token. Env `ORG_TOKEN` / `JOIN_TOKEN` fix the tokens (dev only), `PUBLIC_URL` sets the QR base, `CAMERA_CONFIG` points at another camera.json.
 
-Auto-edit hook: `app.server.process_clip(clip_id, path, quest, fan)` runs in a worker thread after a validated upload; report progress with `app.state.mark_clip(clip_id, status=..., message=..., edit_path=...)`. Errors are `{"error": code, "detail": text}` with 4xx status. Upload errors: `not_video` (415), `too_large` (413), `bad_video` (422), `no_active_quest` (409).
+Auto-edit hook: `app.server.process_clip(clip_id, path, quest, fan)` runs in a worker thread after a validated upload; report progress with `app.state.mark_clip(clip_id, status=..., message=..., edit_path=...)`. Errors are `{"error": code, "detail": text}` with 4xx status. Upload errors: `consent_required` (400: the query string lacks the literal `consent=1`; checked after the session and the active quest, before any byte of the body is read), `not_video` (415), `too_large` (413), `bad_video` (422), `no_active_quest` (409).
 
 ## Additions made while implementing core/sim/quests
 
@@ -357,3 +362,17 @@ Signatures above are unchanged; these are extras (all with defaults) that the se
 Off by default. On with `--phone-test` or env `PHONE_TEST=1` (read in `main()` only; `create_app(phone_test_dir=...)` is the switch for tests). `app/phone_metrics.py` appends one JSON line per event to `data/phone_test/events.jsonl`: `t` (server unix time), `kind`, `sid` (first 6 hex of SHA-256 of the session id), `device` (iphone / android / other, from the User-Agent; the User-Agent, IP address and session id are never stored), plus fields. Kinds: `run_start`, `join` (`server_ms`, `ready_ms`), `join_client`, `ws_open` / `ws_close` (`n` = connection count), `visibility`, `push` (`latency_ms`: server send to acked-after-render, server clock), `upload` (`bytes`, `duration_s`, `server_ms`, `soundcheck_track`), `upload_client` (`client_ms`), `edit_ready` / `edit_failed` (`secs`, `matched_track`, `confidence`, `quest_set`, `quest_track`), `edit_play`, `soundcheck_play` / `soundcheck_stop`.
 
 When on, the join and config replies carry `pm: true`; a fan state pushed over the WebSocket with an offer that phone was not sent before carries `probe`. The fan page reports over its WebSocket as `{"type": "pm", "kind": ..., "id": ..., "ago_ms": ...}` (whitelisted, clamped, deduplicated by `id`; resent after reconnects) and acks a probe as `{"kind": "ack", "probe": ..., "shown": bool}`. With the mode off none of this is sent. `/soundcheck` (organizer token) plays the timetable tracks through `/api/soundcheck/audio/{set_id}` (Range) and posts `/api/soundcheck/event`; the track playing at upload time is the expected answer for "right track matched". `scripts/phone_report.py` prints pass/fail per test-plan row for the newest run (`--all` for every run) and exits 0 only if all rows pass; `scripts/phone_test.ps1` runs the tunnel, the server and the report.
+
+## Additions: UGC social quests (social pack)
+
+- **`app/config/social.json`** (the social team edits it): `live_variants` (default 4), `opusclip {send: "none"|"all"}` (default `"none"`; only `"all"` may send fan clips to OpusClip, and only a human sets it, Art. 9.5), `min_score` (default 0.35), `quests[{id, title <=40, body <=140, set_id | zone_id}]`, `templates[{id, name, description, post_text?, params}]` (params as `make_edit`'s template). `app/social/config.load_social(path, festival)` drops a bad entry and lists it in `problems` (shown on `/social`); it never raises. `create_app(..., social_path=None)` / `build_real_backend(..., social_path=None)`: `None` means the shipped file.
+- **Social quests in the engine.** `QuestEngine.social_quests` (from social.json). A quest with a `set_id` is drafted while its set runs (to 10 min after its end), a zone-only one from the first tick; once each (`("social", id)` in `_used_sets`). The title and body are the team's, verbatim; no drafter, no taste variants; `film_type "drop_your_clip"`, `drafted_by "social"`, `Quest.social_id` (also in `quest_public` and the organizer quest payload), `reason "Written by the social team"`. A social draft made during the set that is still a draft when the set ends is rejected (`expired`, no key pause) so the automatic after-set quest drafts as before. The organizer card tag reads "Social team".
+- **Consent.** The fan ticks "The festival may post my clip" (session only); the page posts `?consent=1`. Clip records gain `consent: true, consent_at`. Records without the field count as no consent.
+- **Clip record additions.** `social {eligible, reason}` with reason the first of `no_consent, below_threshold (score < min_score), no_artist (set_id "moments"), needs_check (review == "needs_check")`; `social_excluded` ("Leave out" on `/social`); `variants {template_id: {status queued|rendering|ready|failed|skipped, reason, path, audio, note 0-99, note_source "local"|"opusclip", components, render_s}}`. Variants are written to `edits/<clip_id>/<template_id>.mp4`.
+- **Pipeline.** `ClipPipeline(..., social=None, state=None, mark_variant=None, scorer=None, get_clip=None)`. Eligible clip: the first template of `SocialState.render_order()` that renders becomes the fan's edit (inline); the next `live_variants - 1` go to a one-thread priority queue at priority 0, the rest at priority 1 (these wait while new clips are queued or editing). Not eligible, or no templates: today's single edit. `variants_idle()` is true when nothing is queued or rendering. The server's `mark_variant(clip_id, template_id, **fields)` merges and saves.
+- **Learning** (`app/social/learning.py`, state in `social_state.json` next to `clips.json`, reloaded at start; a bad file starts empty). `view_score(v) = min(99, 16.5 log10(v+1))`; `prior(t)` = mean note of t's rendered variants (50 if none); `mean(t) = (3 prior + sum view_score) / (3 + n)`. Per clip, among ready variants of enabled templates: `best` = highest mean, `testing` = fewest observations among the others (ties: config order). One observation per (clip, template); saving again replaces it.
+- **Scoring** (`app/social/virality.py`). `LocalScorer`: `note = round(99 * clip score * audio_energy(variant, first 2 s))`, shown as "Local estimate". `make_scorer(cfg)` returns it; OpusClip is not wired in (no key).
+- **Routes** (all organizer token). `GET /social` (page; `?k=` sets the cookie like `/artist`). `GET /api/social/state` → `{templates[{id, name, description, params, enabled, prior, mean, n, n_sim, posts}], clips[{clip_id, artist, song, fan_label, score, status, eligible, reason, excluded, poster_url, variants[{template_id, template_name, status, reason, note, note_source, recommended, why "best"|"testing"|null, posted, views, sim, url}]}], quests, sim_active, problems, scorer "local"|"opusclip", rendering, festival}` (clips with consent only, newest first; never `sid` or `fan_id`). `POST /api/social/template/{id} {"enabled": bool}`, `POST /api/social/clip/{clip_id} {"excluded": bool}` (404 unknown, 400 wrong type). `POST /api/social/views {clip_id, template_id, posted: bool, views: int 0..1e9 | null}` (400 unless that variant is ready; `posted: false` removes the observation). `GET /api/social/variant/{clip_id}/{template_id}` (mp4, Range). `POST /api/social/simulate` → `{ok, added, favourite}`, `POST /api/social/clear_sim` → `{ok, removed}`. `GET /api/social/pack.zip` → `Day-1.zip` (409 `nothing_to_pack`).
+- **Simulated views** (`app/social/sim.py`, demo only, every observation flagged `sim` and shown with a SIM badge and a banner). Each press, clip by clip (oldest first), gives the recommended variants that have no observation yet `views = round(10^(2.5 + 2.5 pref[t] + N(0, 0.15)))`: `pref` 1.0 for a hidden favourite (the first clip's "testing" pick at the first press), otherwise 0..0.3, seed 7. Real observations are never overwritten. "Clear simulated views" removes them and the favourite.
+- **Pack** (`app/social/export.py`, `ZIP_STORED`, built on disk in a worker thread): `Day-1/README.txt`, `Day-1/manifest.csv` (utf-8 with BOM; one row per ready variant: `clip_id, fan, consent, set_id, artist, song, template_id, template_name, note, note_source, recommended, why, posted, views, views_source, post_text, file, people_check`), `Day-1/<artist-slug>/<clip_id[:8]>/original<ext>` and `<template_id>.mp4`. Only clips with consent, eligible, not left out, with at least one ready variant.
+- **Organizer.** The clip counter gains "N selected for social"; the demo drawer links to `/social`.

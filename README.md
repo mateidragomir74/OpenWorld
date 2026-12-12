@@ -208,7 +208,17 @@ Outputs: the fan gets their clip back ready to post, and the artist gets finishe
 
 ### Morning pack for the artist
 
-Clips sorted by song, ranked for steadiness, sound and crowd energy, with the ten best and a few finished edits. Submitting a clip includes the uploader's permission to use it. That does not cover other people visible in the clip, so the rights question is reduced, not closed. This screen is our link to the jackpot theme.
+Clips sorted by song, ranked for steadiness, sound and crowd energy, with the ten best and a few finished edits. Before uploading, the fan ticks "The festival may post my clip" (the upload is refused without it). That does not cover other people visible in the clip, so the rights question is reduced, not closed. This screen is our link to the jackpot theme.
+
+### Social pack (`/social`, organizer token)
+
+The social team writes its filming quests and edit templates in `app/config/social.json` (10 templates to start). A clip that a fan uploads with the box ticked, that passes the quality score and that is filed under a timetable set comes out once per template, every edit tagged "AI-edited". The fan gets one of them back straight away ("Your clip made the selection."); the others render in the background.
+
+`/social` shows the templates ranked, and on each clip the two edits to post: "Best so far" (the template with the best average so far) and "Testing it" (the one with the fewest results, so new formats get tried). The team ticks "Posted" and types the views after 24 hours; the ranking learns from them (a Bayesian average of the edit's virality note and log views). "Download today's pack" gives a zip with the originals, every edit, a `manifest.csv` with the proposed post text and a README. "Leave out" keeps a clip out of the pack (for example a close-up of someone who was not asked).
+
+- **Views in the demo are simulated.** "Simulate 24h" makes up views from a hidden favourite template so the recommendation can be seen to move. They carry a SIM badge, the page shows "Views on this page are simulated.", the manifest marks them `SIM`, and "Clear simulated views" removes them.
+- **Virality note.** The note is a local estimate (clip score times the loudness of the first 2 s), labelled "Local estimate". OpusClip is off: no fan clip is sent to it unless `opusclip.send` in `social.json` is `"all"` and an `OPUSCLIP_API_KEY` is set (Art. 9.5; only a person flips that). The OpusClip scorer itself is not built yet: it waits for a paid key.
+- **What is kept.** Toggles, typed views and template averages survive a restart (`social_state.json` next to `clips.json`); the clip records themselves do not (known limit).
 
 ---
 

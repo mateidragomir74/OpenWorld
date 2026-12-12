@@ -112,7 +112,7 @@ async def main():
                     await asyncio.sleep(0.5)
                 data = CLIP.read_bytes()
                 t0 = time.perf_counter()
-                up = await c.post(f"{PUBLIC}/api/fan/{sid}/clip/{film['id']}", files={"file": (CLIP.name, data, "video/mp4")})
+                up = await c.post(f"{PUBLIC}/api/fan/{sid}/clip/{film['id']}?consent=1", files={"file": (CLIP.name, data, "video/mp4")})
                 out["upload"] = {"file": CLIP.name, "mb": round(len(data) / 1e6, 1), "status": up.status_code,
                                  "seconds": round(time.perf_counter() - t0, 2), "accept_status": acc.status_code,
                                  "reply": up.text[:200]}
