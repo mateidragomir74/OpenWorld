@@ -30,13 +30,14 @@ class Reward:
 class Fan:
     id: str
     name: str
-    kind: str  # "sim" | "phone"
-    zone_id: str
+    kind: str  # "sim" | "phone" | "beacon" (a person of the festival feed, see docs/FEED.md)
+    zone_id: str  # "" = on the field, in no zone (beacon fans only)
     tastes: list[str]
     reward_pref: dict[str, list[float]]  # reward kind -> [accepts+1, ignores+1]
     active_quest_id: str | None = None
     cooldown_until: float = 0.0
     level: int = 1
+    party: int | None = None  # beacon fans: group of friends, offered and accepted together
 
 
 @dataclass

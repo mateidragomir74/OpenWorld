@@ -4,7 +4,7 @@
 cd "$(dirname "$0")/.." || exit 1
 mkdir -p data/work
 export JOIN_TOKEN=join-three-runs ORG_TOKEN=org-three-runs-12345678
-.venv/Scripts/python.exe -m app.server --port 8765 --speed 10 --llm > data/work/three_runs_server.log 2>&1 &
+.venv/Scripts/python.exe -m app.server --port 8765 --speed 10 --llm --site default > data/work/three_runs_server.log 2>&1 &
 SERVER=$!
 # Git Bash's $! is not the Windows process id of python, so stop the server by the port it listens on.
 stop_server() {

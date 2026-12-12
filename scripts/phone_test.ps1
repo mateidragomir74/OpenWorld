@@ -58,7 +58,7 @@ try {
     # 2. the server (speed 3: a quest stays open for 5 minutes)
     $srvOut = Join-Path $logDir 'server.out.log'; $srvErr = Join-Path $logDir 'server.err.log'
     $server = Start-Process -FilePath $py -WorkingDirectory $root -WindowStyle Hidden -PassThru `
-        -ArgumentList @('-m', 'app.server', '--port', "$port", '--speed', '3', '--llm', '--phone-test', '--public-url', $url) `
+        -ArgumentList @('-m', 'app.server', '--port', "$port", '--speed', '3', '--llm', '--site', 'default', '--phone-test', '--public-url', $url) `
         -RedirectStandardOutput $srvOut -RedirectStandardError $srvErr
     $up = $false
     for ($i = 0; $i -lt 60 -and -not $up; $i++) {

@@ -92,6 +92,20 @@ const BP_DEF = {
   anchors: { back: [0, -76], bar1: [BP_S.counters[0].cx - 4.5, BP_S.counters[0].cy + 5.6], bar2: [BP_S.counters[1].cx + 13, BP_S.counters[1].cy + 9], side: [0, -130], out: BP_S.entrance, sideFromFront: [30, -25], sideFromBack: [45, -76], sideFromOther: BP_S.entrance },
   questAnchor: [0, -130],
   geo: { lat: BP.geo.lat, lon: BP.geo.lon, bearing_deg: BP.geo.bearing_y_deg }, defaults: { ...BP_S.defaults },
+  // Organic crowd shapes (read by crowd.js _orgBack / _orgPen / _orgSide; absent on the default site, whose crowd is unchanged). Zone polygons stay as they are:
+  // only where people stand inside them changes.
+  //   back: each edge retreats from the zone box by [base, amplitude, noise id] metres along its length, so the outline is ragged and the two ends differ;
+  //     soft: edge fade width; patch: size of thick/thin patches [x, y]; lo/hi: patch density range; tilt: left/right slope (negative: thinner on the left; x is the site's x, so left is -x)
+  //   pen: tilt (positive: denser on the +x side), a thin corner (centre as a share of half width and depth, radii likewise, strength), patch size and range
+  //   side: loose groups: big/small noise scale, lo: floor, at/span: where the clump threshold sits, rectWeights: extra weight per side rect
+  //   pickBias: metres of extra distance a person in a thin patch is given when people are picked to leave a zone
+  organic: {
+    back: { scale: 9, soft: 2.5, patch: [13, 8], lo: 0.12, hi: 1.7, tilt: -0.35,
+      left: [8, 16, 1], right: [0.5, 10, 2], near: [0.5, 8, 3], far: [0.5, 9, 4] },
+    pen: { tilt: 0.55, corner: [-0.55, 0.85], cornerR: [0.55, 0.3], cornerThin: 0.85, patch: 7, lo: 0.55, hi: 1.35 },
+    side: { big: 16, small: 5, lo: 0.04, at: 0.4, span: 0.3, rectWeights: [1.0, 0.45, 0.8, 0.55] },
+    pickBias: 5,
+  },
 };
 export const SITE_NAMES = ['default', 'beachplease'];
 export function siteDef(name = 'default') {

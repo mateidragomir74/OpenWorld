@@ -22,45 +22,183 @@ const centroid = (pts) => [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.r
 const el = (tag, attrs = {}, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent && parent.appendChild(e); return e; };
 
 // ---------- map ----------
-function buildMap(zones) {
+// Everything is laid out in the map's own coordinates. `f` is how many map units one screen pixel is,
+// so label sizes stay the same on screen on the 1000x600 default map and the 1020x585 Beach, Please! map.
+let mapU = 1, mapW = 0, zoneLay = {};
+const clean = (t) => String(t || '').replace(/Â/g, '').trim();   // the Beach, Please! backdrop names carry a stray character
+const rectOf = (pts) => { const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+const hit = (a, b, m = 0) => a[0] < b[2] + m && b[0] < a[2] + m && a[1] < b[3] + m && b[1] < a[3] + m;
+const REM = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 12;
+
+function measure(svg, txt, px, cls) {
+  const t = el('text', { class: 'ztext ' + cls, x: 0, y: 0 }, svg);
+  t.style.fontSize = px + 'px'; t.textContent = txt;
+  let w = 0;
+  try { w = t.getComputedTextLength(); } catch (e) { /* not rendered */ }
+  t.remove();
+  return w || txt.length * px * 0.58;
+}
+
+function buildMap(zones, info) {
   const svg = $('#map');
   svg.innerHTML = '';
+  geo = {}; zoneLay = {};
+  const bd = (info && Array.isArray(info.backdrop)) ? info.backdrop : [];
+  const outline = bd.find((b) => b.kind === 'outline');
+  let pts = zones.flatMap((z) => z.shape);
+  if (outline) pts = pts.concat(outline.poly); else bd.forEach((b) => { pts = pts.concat(b.poly); });
+  const [bx0, by0, bx1, by1] = rectOf(pts), pad = Math.max(48, (bx1 - bx0) * 0.05);
+  const vb = [bx0 - pad, by0 - pad, bx1 - bx0 + 2 * pad, by1 - by0 + 2 * pad];
+  svg.setAttribute('viewBox', vb.map((v) => v.toFixed(1)).join(' '));
+  const pw = svg.clientWidth || 700, ph = svg.clientHeight || 600;
+  mapW = pw;
+  const f = 1 / Math.min(pw / vb[2], ph / vb[3]), R = REM() * f;   // R = one rem in map units
+  mapU = f;
+  svg.style.setProperty('--u', f.toFixed(3));
+  const VB = [vb[0], vb[1], vb[0] + vb[2], vb[1] + vb[3]];
+
+  const gb = el('g', { class: 'backdrop' }, svg);
+  const gr = info && info.ground;   // flat ground plan of the real site under everything (Beach, Please!)
+  if (gr && gr.src) {
+    const im = el('image', { class: 'bd-ground', x: gr.x, y: gr.y, width: gr.width, height: gr.height, preserveAspectRatio: 'none' }, gb);
+    im.setAttribute('href', gr.src);
+    svg.classList.add('has-ground');
+  } else svg.classList.remove('has-ground');
   const gz = el('g', {}, svg);
   el('g', { id: 'routes' }, svg);
-  const gl = el('g', {}, svg);
+  const gl = el('g', { class: 'zlabels' }, svg);
   el('g', { id: 'walkers' }, svg);
-  for (const z of zones) {
-    const pts = z.shape.map((p) => p.join(',')).join(' ');
+
+  // backdrop shapes under the zones: outline, then buildings, then stages
+  const order = { outline: 0, path: 1, building: 2, bar: 2, stage: 3 };
+  [...bd].sort((a, b) => (order[a.kind] ?? 2) - (order[b.kind] ?? 2)).forEach((b) => {
+    el('polygon', { class: 'bd bd-' + (order[b.kind] === undefined ? 'building' : b.kind), points: b.poly.map((p) => p.join(',')).join(' ') }, gb);
+  });
+
+  // zone shapes
+  const L = zones.map((z) => ({ z, box: rectOf(z.shape) }));
+  for (const { z } of L) {
+    const pts2 = z.shape.map((p) => p.join(',')).join(' ');
     const [cx, cy] = centroid(z.shape);
     geo[z.id] = [cx, cy];
     const g = el('g', { 'data-z': z.id }, gz);
-    el('polygon', { class: 'zone', points: pts }, g);
-    el('polygon', { class: 'zhalo', points: pts }, g);
-    const xs = z.shape.map((p) => p[0]), ys = z.shape.map((p) => p[1]);
-    const l = el('g', { 'data-l': z.id }, gl);
-    const t = (cls, y) => { const e = el('text', { class: 'ztext ' + cls, x: cx, y }, l); return e; };
-    t('zname', cy - 16).textContent = z.name;
-    t('zpct', cy + 18); t('zcnt', cy + 38); t('ztag', cy + 57);
-    const c = el('g', { class: 'zchip', 'data-chip': z.id, transform: `translate(${Math.min(...xs) + 6},${Math.min(...ys) + 6})` }, l);
-    el('rect', { width: 28, height: 14, rx: 3 }, c); el('text', { x: 14, y: 11 }, c);
+    el('polygon', { class: 'zone', points: pts2 }, g);
+    el('polygon', { class: 'zhalo', points: pts2 }, g);
+    el('title', {}, g);
+  }
+
+  // label layout: inside when it fits, else outside (above, below, right, left; then further away with a leader)
+  const fsName = R, fsPct = 1.7 * R, fsCnt = 0.85 * R, fsTag = 0.8 * R, gap = 0.45 * R, pd = 0.6 * R;
+  const placed = [], zboxes = L.map((l) => l.box);
+  const inside = [], outside = [];
+  for (const l of L) {
+    const [x0, y0, x1, y1] = l.box, bw = x1 - x0, bh = y1 - y0, name = l.z.name;
+    let done = false;
+    for (const k of [1, 0.82]) {
+      const nw = Math.max(measure(svg, name, fsName * k, 'zname'), measure(svg, '10,000', fsPct, 'zpct'));
+      const h2 = fsName * k * 1.2 + fsPct * 1.1;
+      if (bw >= nw + 2 * pd && bh >= h2 + 2 * pd) {
+        const wide = bw >= measure(svg, 'of 10,000', fsCnt, 'zcnt') + 2 * pd && bh >= h2 + (fsCnt + fsTag) * 1.25 + 2 * pd;
+        l.lay = { mode: 'in', k, wide }; done = true; break;
+      }
+    }
+    (done ? inside : outside).push(l);
+  }
+  for (const l of inside) {
+    const [x0, y0, x1, y1] = l.box, cx = geo[l.z.id][0], cy = geo[l.z.id][1];
+    const lines = l.lay.wide ? [['zname', fsName * l.lay.k], ['zpct', fsPct], ['zcnt', fsCnt], ['ztag', fsTag]] : [['zname', fsName * l.lay.k], ['zpct', fsPct]];
+    const tot = lines.reduce((a, [, fs]) => a + fs * 1.18, 0);
+    let y = cy - tot / 2;
+    l.lay.lines = lines.map(([cls, fs]) => { const base = y + fs * 0.9; y += fs * 1.18; return { cls, fs, x: cx, y: base }; });
+    placed.push([cx - (x1 - x0) / 2, cy - tot / 2, cx + (x1 - x0) / 2, cy + tot / 2]);
+  }
+  outside.sort((a, b) => a.box[1] - b.box[1] || a.box[0] - b.box[0]);
+  for (const l of outside) {
+    const [x0, y0, x1, y1] = l.box, cx = geo[l.z.id][0], cy = geo[l.z.id][1];
+    const fn = 0.95 * R, fp = 1.25 * R;
+    const nw = measure(svg, l.z.name, fn, 'zname out'), pw2 = measure(svg, '10,000', fp, 'zpct out');
+    const w = Math.max(nw, pw2), h = fn * 1.25 + fp * 1.25, gp = 0.4 * R, w1 = nw + gp + pw2, h1 = fp * 1.3;
+    const cands = [];
+    for (const d of [gap, 2.2 * R, 3.6 * R]) {
+      cands.push({ r: [cx - w / 2, y0 - d - h, cx + w / 2, y0 - d], a: 'middle', d }, { r: [cx - w / 2, y1 + d, cx + w / 2, y1 + d + h], a: 'middle', d },
+        { r: [x1 + d, cy - h / 2, x1 + d + w, cy + h / 2], a: 'start', d }, { r: [x0 - d - w, cy - h / 2, x0 - d, cy + h / 2], a: 'end', d },
+        { r: [cx - w1 / 2, y0 - d - h1, cx + w1 / 2, y0 - d], a: 'row', d }, { r: [cx - w1 / 2, y1 + d, cx + w1 / 2, y1 + d + h1], a: 'row', d });
+    }
+    const spill = (r) => Math.max(0, VB[0] - r[0]) + Math.max(0, r[2] - VB[2]) + Math.max(0, VB[1] - r[1]) + Math.max(0, r[3] - VB[3]);
+    const ok = (c) => spill(c.r) === 0 && !zboxes.some((b) => hit(c.r, b, 1)) && !placed.some((b) => hit(c.r, b, 2));
+    const c = cands.find(ok) || cands.slice().sort((p1, p2) => spill(p1.r) - spill(p2.r))[0];
+    placed.push(c.r);
+    if (c.a === 'row') {
+      const by = c.r[1] + fp * 0.95, mx0 = (c.r[0] + c.r[2]) / 2;
+      l.lay = { mode: 'out', d: c.d, lines: [{ cls: 'zname out', fs: fn, x: c.r[0] + nw, y: by, a: 'end' }, { cls: 'zpct out', fs: fp, x: c.r[0] + nw + gp, y: by, a: 'start' }] };
+    } else {
+      const ax = c.a === 'middle' ? (c.r[0] + c.r[2]) / 2 : c.a === 'start' ? c.r[0] : c.r[2];
+      l.lay = { mode: 'out', a: c.a, d: c.d, lines: [{ cls: 'zname out', fs: fn, x: ax, y: c.r[1] + fn * 0.95 }, { cls: 'zpct out', fs: fp, x: ax, y: c.r[1] + fn * 1.25 + fp * 0.95 }] };
+    }
+    if (c.d > gap + 0.01) {   // thin leader from the label to the nearest point of the zone box
+      const mx = (c.r[0] + c.r[2]) / 2, my = (c.r[1] + c.r[3]) / 2;
+      l.lay.lead = [Math.max(c.r[0], Math.min(c.r[2], cx)), Math.max(c.r[1], Math.min(c.r[3], cy)), Math.max(x0, Math.min(x1, mx)), Math.max(y0, Math.min(y1, my))];
+    }
+  }
+  for (const l of L) {
+    const g = el('g', { 'data-l': l.z.id, class: 'zl ' + l.lay.mode }, gl);
+    if (l.lay.lead) { const [a, b, c2, d2] = l.lay.lead; el('line', { class: 'zlead', x1: a, y1: b, x2: c2, y2: d2 }, g); }
+    for (const t of l.lay.lines) {
+      const e = el('text', { class: 'ztext ' + t.cls, x: t.x.toFixed(1), y: t.y.toFixed(1) }, g);
+      e.style.fontSize = t.fs.toFixed(1) + 'px';
+      const an = t.a || l.lay.a;
+      if (an) e.setAttribute('text-anchor', an);
+      if (t.cls.startsWith('zname')) e.textContent = l.z.name;
+    }
+    zoneLay[l.z.id] = l.lay;
+  }
+
+  // muted names for the big stage / landmark shapes of the backdrop, only where they do not touch a zone or a zone label
+  const fb = 0.78 * R, bl = [];
+  for (const b of bd) {
+    const nm = clean(b.name);
+    if (!nm || b.kind === 'outline' || b.kind === 'path' || /wing/i.test(nm)) continue;
+    if (b.kind !== 'stage' && b.kind !== 'building') continue;
+    const r = rectOf(b.poly), w = measure(svg, nm, fb, 'bdname');
+    if (r[2] - r[0] < w + 2 * pd || r[3] - r[1] < fb * 2) continue;
+    const cx = (r[0] + r[2]) / 2, hh = r[3] - r[1];
+    let spot = null;
+    for (const k of [0.5, 0.78, 0.22, 0.9]) {   // middle first, then lower and upper parts, so a zone label on the shape does not hide its name
+      const cy = r[1] + hh * k, lr = [cx - w / 2, cy - fb, cx + w / 2, cy + fb * 0.4];
+      if (lr[1] < r[1] || lr[3] > r[3]) continue;
+      if (zboxes.some((zb) => hit(lr, zb, 2)) || placed.some((pb) => hit(lr, pb, 2)) || bl.some((o) => hit(lr, o, 2))) continue;
+      spot = { cy, lr }; break;
+    }
+    if (!spot) continue;
+    bl.push(spot.lr);
+    const cy = spot.cy;
+    const e = el('text', { class: 'bdname', x: cx.toFixed(1), y: cy.toFixed(1) }, gb);
+    e.style.fontSize = fb.toFixed(1) + 'px'; e.textContent = nm;
   }
 }
 function paintMap(zones) {
+  let cam = false, sim = false;
   for (const z of zones) {
     const g = $(`[data-z="${z.id}"]`), l = $(`[data-l="${z.id}"]`);
-    if (!g) continue;
-    const poly = g.firstChild;
-    poly.style.fill = zoneColor(z.fill);
-    poly.classList.toggle('crowded', z.crowded);
-    g.children[1].classList.toggle('on', z.crowded);
-    const tx = l.querySelectorAll('text.ztext');
-    tx[1].textContent = pct(z.fill);
-    tx[2].textContent = `${fmt(z.occupancy)} / ${fmt(z.capacity)}`;
-    tx[3].textContent = [z.crowded ? 'Crowded' : z.idle ? 'Idle' : '', z.gps_estimate != null ? `GPS ≈ ${fmt(z.gps_estimate)}` : ''].filter(Boolean).join('  ');
-    const c = l.querySelector('.zchip');
-    c.setAttribute('class', 'zchip ' + (z.source === 'camera' ? 'cam' : 'sim'));
-    c.querySelector('text').textContent = z.source === 'camera' ? 'CAM' : 'SIM';
+    if (!g || !l) continue;
+    const poly = g.querySelector('.zone'), lay = zoneLay[z.id] || {};
+    poly.style.fill = z.crowded ? zoneColor(1) : zoneColor(Math.min(z.fill, 0.84));   // red exactly when the zone's own crowded line is crossed (the main stage has its own)
+    poly.classList.toggle('crowded', !!z.crowded);
+    g.querySelector('.zhalo').classList.toggle('on', !!z.crowded);
+    const set = (sel, v) => { const e = l.querySelector(sel); if (e) e.textContent = v; };
+    set('.zpct', fmt(z.occupancy));
+    l.classList.toggle('hot', !!z.crowded);
+    set('.zcnt', `of ${fmt(z.capacity)}`);
+    const state = z.crowded ? 'Crowded' : z.idle ? 'Idle' : '';
+    set('.ztag', state);
+    const isCam = z.source === 'camera';
+    cam = cam || isCam; sim = sim || !isCam;
+    const t = g.querySelector('title');
+    if (t) t.textContent = `${z.name}: ${fmt(z.occupancy)} people, of ${fmt(z.capacity)} at most`
+      + (state ? `. ${state}` : '') + (z.per_m2 != null ? `. ${Number(z.per_m2).toFixed(2)} people per m²` : '')
+      + (z.gps_estimate != null ? `. App GPS about ${fmt(z.gps_estimate)}` : '') + `. ${isCam ? 'Counted by the camera' : 'Simulated number'}`;
   }
+  patch($('#lg-src'), (cam ? `${chip('cam')} camera count ` : '') + (sim ? `${chip('sim')} simulated numbers` : ''));
 }
 const curve = (a, b) => {
   const [x0, y0] = geo[a], [x2, y2] = geo[b];
@@ -89,7 +227,7 @@ function setMovers(list, quests, speed) {
   const now = performance.now();
   const sorted = [...list].sort((a, b) => a.quest_id.localeCompare(b.quest_id) || b.progress - a.progress);
   const g = $('#walkers');
-  while (g.children.length < sorted.length) el('circle', { class: 'walker', r: 3.6, cx: -20, cy: -20 }, g);
+  while (g.children.length < sorted.length) el('circle', { class: 'walker', r: (3.4 * mapU).toFixed(1), cx: -20, cy: -20 }, g);
   while (g.children.length > sorted.length) g.lastChild.remove();
   movers = sorted.map((m, i) => {
     const prev = movers[i];
@@ -97,6 +235,7 @@ function setMovers(list, quests, speed) {
   });
 }
 function frame() {
+  if (hm) return;   // the 3D map draws its own walkers
   const now = performance.now();
   for (const m of movers) {
     const c = routes[m.quest_id] || (geo[m.from] && geo[m.to] ? curve(m.from, m.to) : null);
@@ -111,18 +250,24 @@ function frame() {
 }
 
 // ---------- top bar ----------
+const TOP3 = ['moved', 'rev', 'live'];
 function counters(s) {
-  const st = s.stats, src = st.source;
+  const st = s.stats, src = st.source || { name: '', fill_now: 0, fill_without_quests: null };
   const items = [
     ['moved', 'People moved', `${fmt(st.people_moved.value)}`, 'sim', st.people_moved.value],
-    ['fill', `${src.name.split('\u00b7').pop().trim()} fill: without quests, with quests`, `${src.fill_without_quests == null ? '--' : pct(src.fill_without_quests)}<span class="arrow">&rarr;</span>${pct(src.fill_now)}`, 'sim', src.fill_now],
     ['rev', 'Extra revenue', `+${fmt(st.extra_revenue.value)}<small>lei</small>`, 'sim', st.extra_revenue.value],
+    ['live', 'Quests live', `${fmt(s.quests.active.length)}`, null, s.quests.active.length],
+    ['fill', `${String(src.name).split('·').pop().trim()} fill: without quests, with quests`, `${src.fill_without_quests == null ? '--' : pct(src.fill_without_quests)}<span class="arrow">&rarr;</span>${pct(src.fill_now)}`, 'sim', src.fill_now],
     ['cost', 'Reward cost', `${fmt(st.reward_cost.value)}<small>lei</small>`, 'sim', st.reward_cost.value],
     ['fees', 'Sponsor fees', `${fmt(st.sponsor_fees.value)}<small>lei</small>`, 'sim', st.sponsor_fees.value],
     ['clips', 'Clips collected', `${fmt(st.clips_received.value)}`, st.clips_received.simulated ? 'sim' : null, st.clips_received.value],
   ];
-  const box = $('#counters');
-  if (!box.children.length) box.innerHTML = items.map((i) => `<div class="ctr" id="c-${i[0]}"></div>`).join('');
+  const box = $('#counters'), more = $('#counters-more');
+  if (!box.children.length) {
+    const tile = (i) => `<div class="ctr" id="c-${i[0]}"></div>`;
+    box.innerHTML = items.filter((i) => TOP3.includes(i[0])).map(tile).join('');
+    more.innerHTML = items.filter((i) => !TOP3.includes(i[0])).map(tile).join('');
+  }
   for (const [id, label, val, kind, raw] of items) {
     const e = $('#c-' + id);
     const note = id === 'clips' && st.clips_social ? `<div class="ctr-note">${fmt(st.clips_social.value)} selected for social</div>` : '';
@@ -138,24 +283,41 @@ function topbar(s) {
   const ap = s.autopilot;
   $('#ap-switch').setAttribute('aria-checked', ap.on);
   $('#ap-state').textContent = ap.on ? 'on' : 'off';
-  patch($('#ap-sub'), ap.on ? `Approves within budget` : `You approve each quest`);
-  const b = `Budget left ${fmt(ap.budget_left)} lei ${chip('sim')}`;
-  patch($('#ap-sub'), (ap.on ? 'Approves within budget. ' : 'You approve each quest. ') + '<br>' + b);
+  patch($('#ap-sub'), ap.on ? 'Approves within budget' : 'You approve each quest');
+  patch($('#budget'), `Autopilot budget left ${fmt(ap.budget_left)} lei ${chip('sim')}`);
 }
 
 // ---------- camera, taps ----------
+const dash = '<span class="na">&ndash;</span>';
+const cnt = (v) => (v == null ? dash : fmt(v));
 function camera(s) {
-  const c = s.camera, mode = c.available ? 'live' : 'none';
+  const c = s.camera || { available: false, areas: [] }, fd = s.feed, on = !!(fd && fd.available), mode = c.available ? 'live' : 'none';
   if (mode !== camMode) {
     camMode = mode;
     $('#camview').innerHTML = mode === 'live'
       ? '<img src="/camera.mjpg" alt="Live camera with the counting marks">'
-      : `<div class="none"><b>No camera feed</b><span>${esc(c.reason || 'The camera is not running.')}</span><span>Zone counts on the map are simulated.</span></div>`;
+      : `<div class="none"><b>No camera feed</b><span>${esc(c.reason || 'The camera is not running.')}</span>${on ? '' : '<span>Zone counts on the map are simulated.</span>'}</div>`;
     if (mode === 'live') $('#camview img').onerror = () => { camMode = null; };
   }
-  $('#cam-chip').innerHTML = c.available ? `${chip('cam')}` : '';
-  const items = c.available ? c.areas.map((a) => `<li><span>${esc(a.name)}<br><small style="color:var(--dim)">Camera estimate, live</small></span><span class="n">${fmt(a.count)}<small>people ${chip('cam')}</small></span></li>`).join('') : '';
-  patch($('#areas'), items || '<li class="empty">No camera counts right now.</li>');
+  $('#cam-cap').textContent = on ? 'Camera · simulated festival' : 'Camera';
+  $('#cam-chip').innerHTML = on ? chip('sim') : c.available ? chip('cam') : '';
+  let html;
+  if (on) {
+    const rows = (fd.areas || []).map((a) => `<tr class="${a.crowded ? 'hot' : ''}"><td class="nm">${esc(a.name)}${a.crowded ? '<span class="mark">crowded</span>' : ''}</td><td class="num">${cnt(a.camera)}</td><td class="num">${cnt(a.beacon)}</td><td class="num">${a.per_m2 == null ? dash : Number(a.per_m2).toFixed(2)}</td></tr>`).join('');
+    html = rows ? `<table class="tbl"><thead><tr><th>Area</th><th>Camera</th><th>Beacons</th><th>People/m&sup2;</th></tr></thead><tbody>${rows}</tbody></table>` : '';
+  } else {
+    const rows = (c.available ? c.areas || [] : []).map((a) => `<tr><td class="nm">${esc(a.name)}</td><td class="num">${cnt(a.count)}</td></tr>`).join('');
+    html = rows ? `<table class="tbl"><thead><tr><th>Area</th><th>People, camera estimate</th></tr></thead><tbody>${rows}</tbody></table>` : '';
+  }
+  patch($('#areas'), html || '<div class="empty">No camera counts right now.</div>');
+  // bars: from the feed when there is one, else today's wristband-tap list
+  $('#bars-block').hidden = !on;
+  $('#taps-block').hidden = on;
+  if (on) patch($('#bars'), (fd.bars || []).map((b) => `<li class="${b.idle ? 'isidle' : ''}"><span class="bn">${esc(b.name)}</span><span class="bv num">${b.taps_per_min == null ? dash : Number(b.taps_per_min).toFixed(1)}</span>${b.idle ? '<span class="idle">idle</span>' : ''}<span class="srcmini">${b.source === 'feed' ? 'feed' : 'sim'}</span></li>`).join('') || '<li class="empty">No bars reported.</li>');
+  // the simulation is not connected: say so calmly, hide the empty camera and tables
+  const off = on && !fd.live;
+  $('#feed-off').hidden = !off;
+  $('#sees-body').hidden = off;
 }
 function gps(s) {
   const g = s.gps || { available: false }, panel = $('#gps-panel');
@@ -299,8 +461,8 @@ function reconcile(list, quests, render, cls) {
 }
 function queue(s) {
   const root = $('#queue');
-  if (!root.children.length) root.innerHTML = '<div class="qsec" id="s-d">Waiting for your approval</div><div id="l-d" class="list"></div><div class="qsec" id="s-a">Live</div><div id="l-a" class="list"></div><div class="qsec" id="s-c">Finished</div><div id="l-c" class="list"></div>';
-  for (const id of ['l-d', 'l-a', 'l-c']) Object.assign($('#' + id).style, { display: 'flex', flexDirection: 'column', gap: '0.7rem' });
+  if (!root.children.length) root.innerHTML = '<div class="qsec" id="s-d">Waiting for your approval</div><div id="l-d" class="list"></div><div class="qsec" id="s-a">Live</div><div id="l-a" class="list"></div>';
+  for (const id of ['l-d', 'l-a']) Object.assign($('#' + id).style, { display: 'flex', flexDirection: 'column', gap: '0.7rem' });
   const Q = s.quests;
   for (const q of Q.active) {
     if (prevTier[q.id] !== undefined && q.tier_index > prevTier[q.id]) raisedUntil[q.id] = Date.now() + 9000;
@@ -322,7 +484,7 @@ function queue(s) {
     }
   }
   $('#s-d').hidden = !Q.drafts.length;
-  $('#s-a').hidden = !Q.active.length; $('#s-c').hidden = !Q.closed.length;
+  $('#s-a').hidden = !Q.active.length; $('#closed-sec').hidden = !Q.closed.length;
   let empty = $('#q-empty');
   if (!Q.drafts.length && !Q.active.length) {
     if (!empty) { empty = document.createElement('div'); empty.id = 'q-empty'; empty.className = 'empty-q'; root.prepend(empty); }
@@ -362,15 +524,43 @@ function timetable(s) {
   patch($('#timetable'), s.timetable.map((t) => `<li class="${t.state}"><span class="a">${esc(t.artist)}${t.state === 'live' ? '<span class="livetag">Live</span>' : ''}</span><span class="tm num">${t.start}-${t.end}</span><span class="z">${esc(t.zone_name)}</span></li>`).join(''));
 }
 
+// ---------- 3D heat map (Beach, Please! site only; the flat SVG map stays everywhere else and whenever WebGL is missing) ----------
+let hm = null;
+async function start3d(s) {
+  const m = s.map;
+  if (!(m && m.ground && m.ground.src && Array.isArray(m.backdrop) && m.backdrop.length)) return;
+  try {
+    const host = $('#hm');
+    host.hidden = false;
+    const h = await (await import('/assets/heatmap3d.js')).createHeatmap(host, m, s.zones);
+    h.onLost = () => { h.dispose(); hm = null; off3d(); };
+    hm = h;
+    $('.mapbox').classList.add('is3d'); $('.maplegend').classList.add('is3d');
+    h.update(snap);
+  } catch (e) {
+    console.info('3D map not available, using the flat map:', e && e.message);
+    $('#hm').hidden = true; hm = null;
+  }
+}
+function off3d() {
+  $('#hm').hidden = true; $('.mapbox').classList.remove('is3d'); $('.maplegend').classList.remove('is3d');
+  if (snap) { buildMap(snap.zones, snap.map); paintMap(snap.zones); paintRoutes(snap.quests); setMovers(snap.movers, snap.quests, snap.speed); }
+  requestAnimationFrame(frame);
+}
+
 // ---------- wiring ----------
 function render(s) {
   if (s.type !== 'snapshot') return;
   snap = s;
-  if (!built) { buildMap(s.zones); built = true; requestAnimationFrame(frame); $('#qr').src = '/qr.png'; }
+  if (!built) { buildMap(s.zones, s.map); built = true; requestAnimationFrame(frame); $('#qr').src = '/qr.png'; start3d(s); }
   topbar(s); counters(s); camera(s); gps(s); taps(s);
-  paintMap(s.zones); paintRoutes(s.quests); setMovers(s.movers, s.quests, s.speed);
+  paintMap(s.zones);
+  if (hm) hm.update(s); else { paintRoutes(s.quests); setMovers(s.movers, s.quests, s.speed); }
   queue(s); trend(s); timetable(s);
   patch($('#demo-links'), '<a href="/artist" target="_blank" rel="noopener">Artist morning pack</a><a href="/soundcheck" target="_blank" rel="noopener">Sound check</a>' + (s.sponsors || []).map((x) => `<a href="/sponsor/${encodeURIComponent(x.id)}" target="_blank" rel="noopener">${esc(x.name)} receipt</a>`).join(''));
+  const idleZone = s.roles && s.zones.find((z) => z.id === s.roles.idle_bar);
+  const idleBtn = document.querySelector('button[data-sc="bar_nord_idle"]');
+  if (idleZone && idleBtn && s.roles.idle_bar !== 'bar_nord') idleBtn.textContent = `${idleZone.name} goes idle`;
   $('#joined').textContent = s.fans_joined ? `${s.fans_joined} phone${s.fans_joined === 1 ? '' : 's'} joined` : 'Scan with your phone';
 }
 
@@ -386,6 +576,36 @@ $('#queue').addEventListener('click', async (e) => {
   pending.delete(id);
   if (!r.ok) alert((r.data && (r.data.detail || r.data.reason)) || 'Could not do that');
 });
+
+// "More" drawer: one quiet control, remembers open/closed for this tab
+const drawer = $('#drawer'), moreBtn = $('#more-btn');
+function setMore(open) {
+  drawer.hidden = !open;
+  moreBtn.setAttribute('aria-expanded', String(open));
+  $('#centre').classList.toggle('more-open', open);
+  try { sessionStorage.setItem('org.more', open ? '1' : '0'); } catch (e) { /* private mode */ }
+  if (open && snap) trend(snap);   // the chart measures itself, so redraw once it is visible
+}
+moreBtn.addEventListener('click', () => setMore(drawer.hidden));
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !drawer.hidden && !e.defaultPrevented) { const inside = drawer.contains(document.activeElement); setMore(false); if (inside) moreBtn.focus(); }
+});
+try { if (sessionStorage.getItem('org.more') === '1') setMore(true); } catch (e) { /* ignore */ }
+
+$('#sim-start').addEventListener('click', () => {
+  const w = window.open('/sim/?site=beachplease&feed=1', 'festival', 'width=1280,height=760');
+  $('#sim-blocked').hidden = !!w;
+});
+// labels depend on the map's size on screen: lay them out again when it changes a lot
+let rz = 0;
+new ResizeObserver(() => {
+  clearTimeout(rz);
+  rz = setTimeout(() => {
+    const w = $('#map').clientWidth;
+    if (!snap || !built || !w || Math.abs(w - mapW) / (mapW || 1) < 0.06) return;
+    buildMap(snap.zones, snap.map); paintMap(snap.zones); paintRoutes(snap.quests); setMovers(snap.movers, snap.quests, snap.speed);
+  }, 150);
+}).observe($('#map'));
 $('#ap-switch').addEventListener('click', () => api('/api/autopilot', 'POST', { on: !(snap && snap.autopilot.on) }));
 $('#demo').addEventListener('click', async (e) => {
   const b = e.target.closest('button[data-sc]');

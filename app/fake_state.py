@@ -7,6 +7,7 @@ import re
 import time
 
 from app.quests.drafting import BODY_MAX, TITLE_MAX
+from app.core.world import DEFAULT_ROLES
 from app.ui_state import clock_label, load_config, parse_edits
 
 CAMERA_NOTE = "fake"
@@ -347,7 +348,7 @@ class FakeBackend:
         started = [q for q in self.quests.values() if q["src_fill"] is not None and q["source"] == self.watch_zone]
         return {
             "type": "snapshot", "mode": "fake", "festival": cfg["festival"], "t": self.t, "clock": clock_label(self.t),
-            "speed": self.speed, "map": cfg["map"], "zones": zones,
+            "speed": self.speed, "map": cfg["map"], "roles": dict(DEFAULT_ROLES), "feed": {"available": False, "simulated": True}, "zones": zones,
             "camera": {"available": False, "fps": None, "total": None, "areas": []},
             "taps": taps, "gps": {"available": False},
             "quests": {"drafts": [q for q in qs if q["status"] == "draft"], "active": [q for q in qs if q["status"] == "active"],

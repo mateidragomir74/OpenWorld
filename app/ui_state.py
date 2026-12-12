@@ -16,12 +16,21 @@ import json
 from pathlib import Path
 
 CONFIG_PATH = Path(__file__).parent / "config" / "festival.json"
+SITES = {"default": CONFIG_PATH, "beachplease": Path(__file__).parent / "config" / "festival.beachplease.json"}
 NIGHT_START_S = 21 * 3600 + 30 * 60  # the simulated night starts at 21:30
 
 
 def load_config(path: Path = CONFIG_PATH) -> dict:
     with open(path, encoding="utf-8") as f:
         return json.load(f)
+
+
+def resolve_site(name: str | None) -> tuple[str, Path]:
+    """Site name (flag --site or env SITE; empty means "default") -> (canonical name, config path). ValueError if unknown."""
+    key = (name or "").strip().lower() or "default"
+    if key not in SITES:
+        raise ValueError(f"unknown site {name!r}; expected one of: {', '.join(SITES)}")
+    return key, SITES[key]
 
 
 def clock_label(t: float) -> str:
@@ -59,7 +68,11 @@ class RealBackend:
 
     mode = "real"
 
-    def __init__(self, world, clock, engine, taps, crowd, scenario, speed: float, replay=None):
+    def __init__(self, world, clock, engine, taps, crowd, scenario, speed: float, replay=None, feed=None):
+        self.feed = feed                              # FestivalFeed (docs/FEED.md) on a feed site, else None
+        self.camera_base: dict[str, float] = {}       # zone_id -> latest camera headcount, before quest moves
+        if feed is not None:
+            engine.sensor_hook = lambda: feed.inputs(self.camera_counts, self.world.camera_driven)
         self.replay = replay                          # SensorReplay (simulated payments + app GPS) or None
         self.world, self.clock, self.engine = world, clock, engine
         self.taps, self.crowd, self.scenario = taps, crowd, scenario
@@ -75,6 +88,8 @@ class RealBackend:
 
     # ---- ticking -------------------------------------------------------
     def tick(self) -> None:
+        if self.feed is not None:
+            self.feed.update()
         self.scenario.tick()
         if self.replay is not None:
             self.replay.tick()
@@ -115,8 +130,23 @@ class RealBackend:
                 self.world.set_base(z.id, counts[z.camera_key])
                 self.world.camera_driven.add(z.id)
                 self.camera_counts[z.id] = int(round((raw or counts)[z.camera_key]))
+                self.camera_base[z.id] = float(counts[z.camera_key])
         if info is not None:
             self.camera_info = info
+
+    def camera_lost(self) -> None:
+        """The camera has no fresh frames (a feed site): its zones go back to the scenario's headcounts."""
+        for zid in list(self.world.camera_driven):
+            self.world.camera_driven.discard(zid)
+            self.world.zones[zid].base = float(self.scenario.value(zid))
+        self.camera_counts.clear()
+        self.camera_base.clear()
+        self.camera_info = {"available": False}
+
+    def post_tick(self) -> None:
+        """After the camera was applied: the feed's measured zones read what is measured."""
+        if self.feed is not None:
+            self.feed.enforce(self.camera_base, self.world.camera_driven, self.scenario)
 
     def fills(self) -> dict:
         return {zid: round(self.world.fill(zid), 3) for zid in self.world.zones}
@@ -162,7 +192,7 @@ class RealBackend:
             "closed_reason": q.closed_reason,
             "source_fill_at_approval": q.source_fill_at_approval,
             "approved_ago_s": None if q.approved_at is None else self._real_s(now - q.approved_at),
-            "simulated": any(w.fans[f].kind == "sim" for f in q.accepted if f in w.fans),
+            "simulated": any(w.fans[f].kind != "phone" for f in q.accepted if f in w.fans),
         }
 
     # ---- organizer payload ----------------------------------------------
@@ -170,19 +200,21 @@ class RealBackend:
         w, cfg = self.world, self.config
         now = self.clock.now()
         zones = []
+        beacons = self.feed.beacon_counts() if self.feed is not None else {}
         for z in w.zones.values():
             cam = z.id in w.camera_driven
             fill = w.fill(z.id)
             zones.append({
                 "id": z.id, "name": z.name, "kind": z.kind, "capacity": z.capacity,
                 "occupancy": w.occupancy(z.id), "fill": round(fill, 3),
-                "crowded": fill >= cfg["thresholds"]["crowded"], "shape": z.shape,
+                "crowded": fill >= w.crowded_at(z.id), "shape": z.shape, "per_m2": w.per_m2(z.id),
                 "source": "camera" if cam else "simulated", "simulated": not cam,
                 "camera_key": z.camera_key,
                 "idle": bool(z.terminals) and bool(self.taps.is_idle(z.id)),
                 "tap_rate": round(float(self.taps.rate(z.id)), 2) if z.terminals else None,
                 "terminals": len(z.terminals),
                 "gps_estimate": self.replay.gps_people(z.id) if self.replay is not None else None,
+                "beacon_estimate": beacons.get(z.id) if z.id in beacons else None,
             })
         areas = [{"key": z.camera_key, "zone_id": z.id, "name": z.name, "count": self.camera_counts[z.id]}
                  for z in w.zones.values() if z.id in w.camera_driven and z.id in self.camera_counts]
@@ -190,7 +222,8 @@ class RealBackend:
                   "fps": self.camera_info.get("fps"), "total": self.camera_info.get("total"), "areas": areas}
         taps = [{"zone_id": z.id, "name": z.name, "rate": round(float(self.taps.rate(z.id)), 2),
                  "idle": bool(self.taps.is_idle(z.id)), "history": self.tap_hist.get(z.id, []), "simulated": True,
-                 "source": "replay" if self.replay is not None and z.id in self.replay.mapped_zones else "simulated"}
+                 "source": ("replay" if self.replay is not None and z.id in self.replay.mapped_zones
+                              else self.taps.source(z.id) if hasattr(self.taps, "source") else "simulated")}
                 for z in w.zones.values() if z.terminals]
         qs = [self._quest(q) for q in w.quests.values()]
         closed = [q for q in qs if q["status"] in ("closed", "rejected")][::-1][:12]
@@ -198,13 +231,15 @@ class RealBackend:
                   "active": [q for q in qs if q["status"] == "active"], "closed": closed}
         return {
             "type": "snapshot", "mode": "real", "festival": cfg["festival"], "t": now,
-            "clock": clock_label(now), "speed": self.speed, "map": cfg["map"],
+            "clock": clock_label(now), "speed": self.speed, "map": cfg["map"], "roles": w.roles(),
             "zones": zones, "camera": camera, "taps": taps,
             "gps": (self.replay.gps_state() if self.replay is not None
                     else {"available": False, "simulated": True, "reason": "sensor replay not enabled (--sensors)"}),
             "quests": quests,
             "movers": self._movers(), "stats": self._stats(), "autopilot": self._autopilot(),
             "timetable": self._timetable(now),
+            "feed": (self.feed.snapshot(self.camera_counts, w.camera_driven) if self.feed is not None
+                     else {"available": False, "simulated": True}),
         }
 
     def _movers(self) -> list[dict]:
@@ -228,7 +263,8 @@ class RealBackend:
         w = self.world
         st = self.engine.stats()
         by = st.get("by_source", {})
-        src = "main_front" if "main_front" in by else (next(iter(by)) if by else max(w.zones, key=w.fill))
+        main = w.role("main")
+        src = main if main in by else (next(iter(by)) if by else max(w.zones, key=w.fill))
         info = by.get(src)
         phone_clips = sum(1 for c in self.engine.clips if not str(c.get("clip_id", "")).startswith("sim_clip_"))
         return {
@@ -280,17 +316,21 @@ class RealBackend:
         return {"ok": True}
 
     def scenario_apply(self, name: str):
+        if self.feed is not None and self.feed.live and name == "surge_main" and self.feed.command("surge"):
+            return {"ok": True, "reason": None}        # the simulator is the festival: ITS crowd surges, the camera reports it
         try:
             evs = self.scenario.apply(name)
         except ValueError as e:
             return {"ok": False, "reason": str(e)}
+        if self.feed is not None and self.feed.live and name == "reset":
+            self.feed.command("calm")
         ok = all(e.get("ok", True) for e in evs)
         return {"ok": ok, "reason": None if ok else "nothing to do right now (is a set running?)"}
 
     # ---- fans ----------------------------------------------------------------
     def add_fan(self, tastes: list[str]) -> str:
         self.fans_n += 1
-        fan = self.world.add_phone_fan(f"Fan {26 + self.fans_n}", tastes, "main_front")
+        fan = self.world.add_phone_fan(f"Fan {26 + self.fans_n}", tastes, self.world.role("join"))
         return fan.id
 
     def _reward_dict(self, q, tier_idx: int) -> dict:

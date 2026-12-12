@@ -1,6 +1,6 @@
 """FastAPI server: pages, REST, WebSockets, camera stream, uploads.
 
-Run:  .venv/Scripts/python.exe -m app.server --port 8765 [--fake] [--no-camera] [--speed N] [--host H] [--sensors app/config/sensors.json]
+Run:  .venv/Scripts/python.exe -m app.server --port 8765 [--fake] [--no-camera] [--speed N] [--host H] [--sensors app/config/sensors.json] [--site beachplease]
 """
 from __future__ import annotations
 
@@ -35,6 +35,7 @@ MAX_SESSIONS = 300
 JOIN_PER_MIN = 90      # new sessions per minute per client address (a tunnel makes many phones look alike)
 BAD_TOKEN_PER_MIN = 20
 COOKIE = "hs_org"
+MAX_FEED_BODY = 1_000_000
 SCENARIOS = {"reset", "surge_main", "bar_nord_idle", "set_ends", "small_set_soon"}
 
 
@@ -118,16 +119,19 @@ class Camera:
         self.counter = None
         self.scale: dict[str, float] = {}
         self.reason = "not started"
+        self.stale_s: float | None = None      # feed site: frames older than this mean "no camera"
+        self._push_lock = threading.Lock()
+        self._push_failed_at = -1e9
 
-    def start(self) -> None:
-        cfg_path = Path(os.environ.get("CAMERA_CONFIG") or ROOT / "app" / "config" / "camera.json")
+    def start(self, cfg_path: Path | None = None) -> None:
+        cfg_path = Path(cfg_path or os.environ.get("CAMERA_CONFIG") or ROOT / "app" / "config" / "camera.json")
         if not cfg_path.exists():
             self.reason = f"{cfg_path.name} missing"
             return
         try:
             cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
             src = cfg.get("source")
-            if isinstance(src, str):
+            if isinstance(src, str) and src != "push":
                 sp = Path(src)
                 if not sp.is_absolute():
                     sp = ROOT / sp
@@ -153,36 +157,69 @@ class Camera:
             except Exception:  # noqa: BLE001
                 pass
 
+    def start_push(self, feed_cfg: dict) -> bool:
+        """Feed site: the counter takes pushed frames (source "push") and needs no device. Started on the first frame."""
+        with self._push_lock:
+            if self.counter is not None:
+                return True
+            if time.monotonic() - self._push_failed_at < 30:
+                return False
+            self.stale_s = float(feed_cfg.get("stale_s", 6))
+            rel = feed_cfg.get("camera")
+            path = Path(os.environ.get("CAMERA_CONFIG") or (ROOT / rel if rel else ROOT / "app" / "config" / "camera.json"))
+            self.start(path)
+            if self.counter is not None and not callable(getattr(self.counter, "push", None)):
+                self.stop()
+                self.counter, self.reason = None, "camera counter has no push source (app/sensing/counter.py is too old)"
+            if self.counter is None:
+                if not path.exists():
+                    self.reason = "calibration file missing"
+                self._push_failed_at = time.monotonic()
+            return self.counter is not None
+
+    def push(self, jpeg: bytes) -> bool:
+        return bool(self.counter is not None and self.counter.push(jpeg))
+
     def read(self) -> tuple[dict, dict, dict] | None:
         if not self.counter:
             return None
         lt = self.counter.latest()
         raw = dict(lt.get("counts") or {})
+        if self.stale_s is not None:          # push camera: no fresh frame, no camera
+            age = lt.get("age_s")
+            if age is None or age > self.stale_s or not raw:
+                return None
         scaled = {k: v * self.scale.get(k, 1.0) for k, v in raw.items()}
         return scaled, {"available": True, "fps": lt.get("fps"), "total": lt.get("total")}, raw
 
 
 # --------------------------------------------------------------------------------------
-def build_real_backend(speed: float | None, sensors: str | os.PathLike | None = None, social_path: str | os.PathLike | None = None):
+def build_real_backend(speed: float | None, sensors: str | os.PathLike | None = None, site: str | None = None,
+                       social_path: str | os.PathLike | None = None):
     import random
     from app.core.clock import RealClock
     from app.core.world import World
     from app.quests.engine import QuestEngine
     from app.sim.crowd import CrowdSim, Scenario
     from app.sim.taps import TapFeed
-    from app.ui_state import CONFIG_PATH, RealBackend, load_config
+    from app.ui_state import RealBackend, load_config, resolve_site
 
-    cfg = load_config()
+    site_name, config_path = resolve_site(site)
+    cfg = load_config(config_path)
     speed = float(speed or cfg["time_speed"])
     rng = random.Random()
-    world = World.from_config(CONFIG_PATH, rng)
+    world = World.from_config(config_path, rng)
     clock = RealClock(speed)
-    replay = None
+    replay, feed_cfg = None, cfg.get("feed")
     if sensors:     # opt-in: replay a simulator run as the payment feed and the app-GPS feed (all simulated)
         from app.sim.replay import ReplayTapFeed, SensorReplay, load_sensor_config
         scfg, serr = load_sensor_config(sensors)
         replay = SensorReplay(scfg, world, clock, config_error=serr)
         taps = ReplayTapFeed(world, clock, rng, replay)
+    elif feed_cfg:      # a feed site: payments come from the festival feed while it is live (app/feed.py, docs/FEED.md)
+        from app.feed import DEFAULT_IDLE_GAP_S, FeedTapFeed
+        bars = {z for z in feed_cfg.get("zone_map", {}).values() if z in world.zones and world.zones[z].kind == "bar"}
+        taps = FeedTapFeed(world, clock, rng, bars, float(feed_cfg.get("idle_gap_s", DEFAULT_IDLE_GAP_S)))
     else:
         taps = TapFeed(world, clock, rng)
     drafter = None
@@ -201,20 +238,29 @@ def build_real_backend(speed: float | None, sensors: str | os.PathLike | None = 
     engine.social_quests = load_social(social_path or SOCIAL_PATH, festival=cfg).quests
     crowd = CrowdSim(world, engine, clock, rng)
     scenario = Scenario(world, clock, rng)
-    return RealBackend(world, clock, engine, taps, crowd, scenario, speed, replay=replay)
+    feed = None
+    if feed_cfg and hasattr(taps, "receive"):
+        from app.feed import FestivalFeed
+        feed = FestivalFeed(world, engine, taps, clock, rng, feed_cfg)
+        taps.feed = feed
+    backend = RealBackend(world, clock, engine, taps, crowd, scenario, speed, replay=replay, feed=feed)
+    backend.site = site_name
+    return backend
 
 
 # --------------------------------------------------------------------------------------
 def create_app(backend=None, *, fake: bool = False, speed: float | None = None, use_camera: bool = True,
                start_loop: bool = True, tokens: tuple[str, str] | None = None, upload_dir: Path | None = None,
                max_upload: int = MAX_UPLOAD, tracks_dir: Path | None = None, phone_test_dir: Path | None = None,
-               sensors: str | os.PathLike | None = None, social_path: str | os.PathLike | None = None) -> FastAPI:
+               sensors: str | os.PathLike | None = None, site: str | None = None,
+               social_path: str | os.PathLike | None = None) -> FastAPI:
+    """`site`: "default" / None (app/config/festival.json) or "beachplease"; real engine only (--fake stays on the default site)."""
     if backend is None:
         if fake:
             from app.fake_state import FakeBackend
             backend = FakeBackend(speed)
         else:
-            backend = build_real_backend(speed, sensors or os.environ.get("SENSORS_CONFIG") or None, social_path=social_path)
+            backend = build_real_backend(speed, sensors or os.environ.get("SENSORS_CONFIG") or None, site, social_path=social_path)
     join_token, org_token = tokens or (os.environ.get("JOIN_TOKEN") or secrets.token_urlsafe(9), os.environ.get("ORG_TOKEN") or secrets.token_urlsafe(18))
     uploads = Path(upload_dir or DATA / "uploads")
     uploads.mkdir(parents=True, exist_ok=True)
@@ -222,7 +268,9 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
 
     @asynccontextmanager
     async def lifespan(_app):
-        if use_camera:
+        if feed_on:
+            camera.reason = "waiting for the first feed frame"      # the push camera starts on the first frame, whatever --no-camera says
+        elif use_camera:
             await asyncio.to_thread(camera.start)
         else:
             camera.reason = "disabled with --no-camera"
@@ -245,6 +293,7 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
     join_hits: dict[str, deque] = defaultdict(deque)
     bad_hits: dict[str, deque] = defaultdict(deque)
     camera = Camera()
+    feed_on = getattr(backend, "feed", None) is not None
     ctx: dict[str, Any] = {"base": None}
     history: dict[str, deque] = defaultdict(lambda: deque(maxlen=180))
 
@@ -438,7 +487,14 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
             r = camera.read()
             if r:
                 backend.apply_camera(r[0], r[1], r[2])
+                cam_on[0] = True
+            elif cam_on[0] and hasattr(backend, "camera_lost"):     # the push camera went quiet: back to the app's own numbers
+                backend.camera_lost()
+                cam_on[0] = False
+            if hasattr(backend, "post_tick"):
+                backend.post_tick()
 
+    cam_on = [False]
     S.tick_now = do_tick
 
     async def _send(ws: WebSocket, text: str) -> bool:
@@ -614,12 +670,12 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
         if not org_ok(request):
             return deny_org()
         path = path or "index.html"
-        if not re.fullmatch(r"index\.html|src/[a-z_]+\.js|vendor/(?:[a-z]+/)*[A-Za-z0-9_.-]+\.js", path) or ".." in path:
+        if not re.fullmatch(r"index\.html|src/[a-z_]+\.js|assets/[a-z_]+\.png|vendor/(?:[a-z]+/)*[A-Za-z0-9_.-]+\.js", path) or ".." in path:
             return err(404, "not_found")
         f = (SIM / path).resolve()
         if SIM.resolve() not in f.parents or not f.is_file():
             return err(404, "not_found")
-        return FileResponse(f, media_type="text/html" if path.endswith(".html") else "text/javascript",
+        return FileResponse(f, media_type="text/html" if path.endswith(".html") else "image/png" if path.endswith(".png") else "text/javascript",
                             headers={"Cache-Control": "no-store"})
 
     @app.get("/qr.png")
@@ -649,6 +705,56 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
                     yield b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(jpg)).encode() + b"\r\n\r\n" + jpg + b"\r\n"
                 await asyncio.sleep(0.125)
         return StreamingResponse(gen(), media_type="multipart/x-mixed-replace; boundary=frame")
+
+    # ---- festival feed (docs/FEED.md): the simulator plays the festival -----------------------
+    async def read_capped(request: Request, cap: int) -> bytes | None:
+        """The request body, or None if it is larger than `cap` bytes."""
+        try:
+            if int(request.headers.get("content-length") or 0) > cap:
+                return None
+        except ValueError:
+            return None
+        buf = bytearray()
+        async for chunk in request.stream():
+            buf += chunk
+            if len(buf) > cap:
+                return None
+        return bytes(buf)
+
+    @app.post("/api/feed/frame")
+    async def feed_frame(request: Request):
+        if not org_ok(request):
+            return deny_org()
+        if not feed_on:
+            return err(409, "no_feed", "this site has no festival feed")
+        if request.headers.get("content-type", "").split(";")[0].strip().lower() != "image/jpeg":
+            return err(415, "not_jpeg", "send the frame as image/jpeg")
+        body = await read_capped(request, 2 * 1024 * 1024)
+        if body is None:
+            return err(413, "too_large", "a frame is at most 2 MB")
+        ok = await asyncio.to_thread(camera.start_push, backend.config["feed"])
+        if not ok:
+            return err(503, "no_camera", camera.reason)
+        if not await asyncio.to_thread(camera.push, body):
+            return err(422, "bad_frame", "the frame could not be read")
+        return {"ok": True}
+
+    @app.post("/api/feed/tick")
+    async def feed_tick(request: Request):
+        if not org_ok(request):
+            return deny_org()
+        if not feed_on:
+            return err(409, "no_feed", "this site has no festival feed")
+        raw = await read_capped(request, MAX_FEED_BODY)
+        if raw is None:
+            return err(413, "too_large", "tick body too large")
+        try:
+            body = json.loads(raw)
+        except ValueError:
+            return err(400, "bad_json")
+        with lock:
+            status, reply = backend.feed.handle_tick(body)
+        return JSONResponse(reply, status_code=status)
 
     # ---- organizer API ------------------------------------------------------------------------
     @app.get("/api/snapshot")
@@ -1219,6 +1325,7 @@ def main() -> None:
     ap.add_argument("--llm", action="store_true", help="rewrite quest drafts with the local claude command (same as QUEST_LLM=1)")
     ap.add_argument("--phone-test", action="store_true", help="log what real phones measure to data/phone_test/events.jsonl (same as PHONE_TEST=1)")
     ap.add_argument("--sensors", default=None, help="replay a simulator run as the payment and app-GPS feed: path to a sensors.json (same as SENSORS_CONFIG)")
+    ap.add_argument("--site", default=None, help="which site config: beachplease (the default) or default (festival.json, the small test ground); same as env SITE, the flag wins")
     ap.add_argument("--public-url", default=None, help="public base address for the join QR code (same as PUBLIC_URL)")
     a = ap.parse_args()
     if a.llm:
@@ -1226,10 +1333,23 @@ def main() -> None:
     if a.public_url:
         os.environ["PUBLIC_URL"] = a.public_url
     phone_test = a.phone_test or os.environ.get("PHONE_TEST") == "1"
-    app = create_app(fake=a.fake, speed=a.speed, use_camera=not a.no_camera, phone_test_dir=DATA / "phone_test" if phone_test else None, sensors=a.sensors)
+    site_arg = a.site if a.site is not None else os.environ.get("SITE")
+    if not site_arg and not a.fake and not a.sensors:
+        site_arg = "beachplease"        # what the live site shows; `--site default` (or SITE=default) is the small test ground
+    try:
+        from app.ui_state import resolve_site
+        resolve_site(site_arg)
+    except ValueError as e:
+        ap.error(str(e))
+    app = create_app(fake=a.fake, speed=a.speed, use_camera=not a.no_camera, phone_test_dir=DATA / "phone_test" if phone_test else None,
+                     sensors=a.sensors, site=site_arg)
     host = lan_ip() if a.host in ("0.0.0.0", "::") else "127.0.0.1"
     pub = os.environ.get("PUBLIC_URL", f"http://{host}:{a.port}").rstrip("/")
     print(f"\n  mode:       {'FAKE data' if a.fake else 'real engine'}", flush=True)
+    site_name = getattr(app.state.backend, "site", "default")
+    print(f"  site:       {site_name} ({app.state.backend.config.get('festival', '')})", flush=True)
+    if a.fake and resolve_site(site_arg)[0] != "default":
+        print(f"  note:       --fake always runs the default site; --site {site_arg} is ignored", flush=True)
     print(f"  organizer:  http://127.0.0.1:{a.port}/?k={app.state.org_token}", flush=True)
     print(f"  fan (QR):   {pub}/fan?j={app.state.join_token}", flush=True)
     rp = getattr(app.state.backend, "replay", None)

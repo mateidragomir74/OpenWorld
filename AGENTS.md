@@ -66,3 +66,44 @@ import os, httpx
 pb = os.environ["PB_URL"]
 notes = httpx.get(f"{pb}/api/collections/notes/records").json()["items"]
 ```
+
+## 3. Working fast in this repo (for agents)
+
+**Check a change in this order; stop at the first one that covers it.**
+
+| What | Command | Time |
+|---|---|---|
+| Fast tests | `.venv/Scripts/python.exe -m pytest -q -m "not slow"` | about 15 s |
+| One area | `... -m pytest -q tests/test_feed.py tests/test_site_beachplease.py` (feed, site), `-k "organizer or server"` (page, routes) | a few s |
+| Simulator logic (no browser) | `node sim/tools/test_feed.mjs`, `node sim/tools/test_quest.mjs`, `node sim/tools/test_crowd.mjs` (30 s) | seconds |
+| Default simulator crowd unchanged | `node sim/tools/site_baseline.mjs --check sim/tools/site_baseline.json` | 20 s |
+| Look at a page change | `node sim/tools/app_check.mjs --shots-only` (add `--site default` for the test ground) | 45 s (20 s) |
+| The whole loop, with screenshots | `node sim/tools/app_check.mjs` (camera -> crowded -> quest -> people walk; PASS/FAIL lines, exit code) | 2.5 min |
+| Everything, before `main` | `.venv/Scripts/python.exe -m pytest -q` | 2.5 min |
+
+`app_check.mjs` starts its own app and headless Edge on its own ports, saves screenshots to `data/work/app_check/` (git-ignored) and stops what it started. Read the PNGs it saves instead of writing a new browser driver. Run anything over 2 minutes in the background.
+
+**Where things are.**
+
+| Area | Files |
+|---|---|
+| App server, routes, start-up flags | `app/server.py` |
+| Zones, people, occupancy | `app/core/world.py`, `app/core/models.py` |
+| Quests: when, to whom, rewards | `app/quests/engine.py`, drafts in `app/quests/drafting.py` |
+| What the organizer page receives | `app/ui_state.py` (snapshot), demo data in `app/fake_state.py` |
+| Simulator as the festival (frames, bar payments, beacons, groups) | contract `docs/FEED.md`; app side `app/feed.py`; simulator side `sim/src/feed.js`, `sim/src/feed_core.js` |
+| Head counter on camera frames | `app/sensing/counter.py`, settings `app/config/camera*.json`, numbers in `sim/bench/BP_FEEDCAM.md` |
+| Sites | `app/config/festival.json` (test ground), `app/config/festival.beachplease.json` (generated: edit `app/config/make_beachplease.py` and run it, never the JSON) |
+| Organizer page | `app/web/organizer.html`, `app/web/assets/organizer.js`, `organizer.css`, 3D heat map `heatmap3d.js` |
+| Simulator | `sim/src/crowd.js` (people), `site.js` + `site_bp_data.js` (ground), `main.js` (page), three.js in `sim/vendor/` |
+| Rules between modules | `docs/CONTRACT.md` |
+
+**Things that cost time if you do not know them.**
+
+- Windows machine: stop a server by PID (`netstat -ano | grep ":PORT .*LISTENING"`, then `taskkill //PID <pid> //F`). Never `taskkill /IM python.exe`: other sessions run Python too.
+- Many source lines are very long. Search with `grep -n ... | cut -c1-200`, and read with `sed -n 'A,Bp' file | cut -c1-240`, not whole files.
+- The command line starts the Beach, Please! site; `create_app()` and the tests use the test ground. Pass `--site default` for the old demo scripts.
+- The simulator's default-site crowd must stay bit-identical (the baseline check above); new crowd behaviour is switched on per site in `sim/src/site.js`.
+- A hidden or minimised simulator tab sends no camera frames. Only one simulator page can feed an app at a time (the second gets 409 `feed_busy`).
+- After changing how the Beach, Please! crowd stands or how the fixed camera sees it, re-run `app_check.mjs`: the camera thresholds were tuned on the rendered crowd (`sim/bench/BP_FEEDCAM.md`).
+- Pushing to `main` restarts the live demo. Check a commit the way the server runs it first: a clean clone, `python -m app.server --host 127.0.0.1 --port 3000 --no-camera --speed 10`, no `data/` folder.

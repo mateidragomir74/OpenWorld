@@ -64,9 +64,18 @@ class _HeadBlobs:
     resolution (`max_side` for all, `area_max_side` per area: the long side in px the frame is shrunk to; 0 = as is), e.g.
     a far, dense pen at full 4K and a big near area at 1920 px. Geometry is built per resolution on the first frame."""
 
-    def __init__(self, areas: dict, cfg: dict):
+    def __init__(self, areas: dict, cfg: dict, only: list | None = None):
         from app.sensing import dense
         self.D = dense
+        self.only = list(only) if only else None     # count only these areas (the others still shape the sand reference mask)
+        # `per_area`: {area: {ref, ref_top, params, grounds, max_side, ...}} overrides the settings above for that area alone
+        # (e.g. a pen over mixed ground and a back block over grass). Absent (the default): every area uses the same settings.
+        self.children: dict = {}
+        for k, over in (cfg.get("per_area") or {}).items():
+            if k in areas:
+                sub = {kk: vv for kk, vv in cfg.items() if kk != "per_area"}
+                sub.update(over)
+                self.children[k] = _HeadBlobs(areas, sub, only=[k])
         self.polys = areas
         self.size_m = {k: tuple(map(float, v)) for k, v in (cfg.get("size_m") or {}).items()}
         missing = [k for k in areas if k not in self.size_m]
@@ -82,6 +91,12 @@ class _HeadBlobs:
         per_area = cfg.get("area_max_side") or {}
         self.side = {k: int(per_area.get(k, cfg.get("max_side") or 0) or 0) for k in areas}
         self.empty_path = cfg.get("empty_frame")     # optional picture of the empty site: static mask (barriers, bars, tents)
+        # `grounds`: for a site with SEVERAL kinds of ground (grass AND paving): one bare box (x0, y0, x1, y1 in 0..1) per kind.
+        # Each kind is counted against its own colour reference, only on the pixels the empty site shows as that kind
+        # (needs `empty_frame`); the blobs of all kinds are added. Absent (the default): one reference, as before.
+        self.grounds = cfg.get("grounds") or None
+        if self.grounds and not self.empty_path:
+            raise ValueError("headblob.grounds needs headblob.empty_frame (it says which pixels are which ground)")
         anchors = cfg.get("anchors") or {}
         self.maps = {k: (dense.fit_map([a[0] for a in anchors[k]], [a[1] for a in anchors[k]]) if anchors.get(k) else None)
                      for k in areas}
@@ -102,14 +117,23 @@ class _HeadBlobs:
             return self._groups[wh]
         D = self.D
         areas = {k: D.Area.from_norm(k, p, self.size_m[k], wh, kappa=self.kappa) for k, p in self.polys.items()}
-        ref_mask = D.ref_mask_outside(areas, wh, self.ref_top) if self.ref == "outside" else D.ref_mask_box(self.ref, wh)
-        static_ok = None
-        if self.empty_path:                 # as spike 6: static non-sand pixels of the empty site are never judged
+        emp = None
+        if self.empty_path:
             emp = cv2.resize(self._empty_full, wh, interpolation=cv2.INTER_AREA) if self._empty_full.shape[1] != wh[0] else self._empty_full
-            k = {kk: self.params[kk] for kk in ("k", "ymin") if kk in self.params}
-            static_ok = D.static_valid(emp, D.fit_sand(emp, ref_mask), **k)
-            ref_mask = ref_mask & static_ok
-        g = self._groups[wh] = (areas, ref_mask, static_ok)
+        k = {kk: self.params[kk] for kk in ("k", "ymin") if kk in self.params}
+        variants = []                                # (sand reference mask, static mask) per ground kind
+        if self.grounds:
+            for box in self.grounds:
+                rm = D.ref_mask_box(box, wh)
+                variants.append((rm, D.static_valid(emp, D.fit_sand(emp, rm), **k)))
+        else:
+            ref_mask = D.ref_mask_outside(areas, wh, self.ref_top) if self.ref == "outside" else D.ref_mask_box(self.ref, wh)
+            static_ok = None
+            if self.empty_path:                 # as spike 6: static non-sand pixels of the empty site are never judged
+                static_ok = D.static_valid(emp, D.fit_sand(emp, ref_mask), **k)
+                ref_mask = ref_mask & static_ok
+            variants.append((ref_mask, static_ok))
+        g = self._groups[wh] = (areas, variants)
         return g
 
     def measure(self, frame: np.ndarray):
@@ -118,21 +142,33 @@ class _HeadBlobs:
             self._empty_full = self.empty_frame = self._load_empty((W, H))
         by_side: dict = {}
         for k, s in self.side.items():
+            if k in self.children or (self.only and k not in self.only):
+                continue
             by_side.setdefault(s if 0 < s < max(H, W) else 0, []).append(k)
         pts, raw, people = [], {}, {}
         for s, keys in by_side.items():
             f = frame if s == 0 else cv2.resize(frame, None, fx=s / max(H, W), fy=s / max(H, W), interpolation=cv2.INTER_AREA)
             h, w = f.shape[:2]
-            areas, ref_mask, static_ok = self._group((w, h))
-            r = self.D.measure_frame(f, {k: areas[k] for k in keys}, ref_mask, static_ok, params=self.params,
-                                     want_maps=True, with_texture=False)
+            areas, variants = self._group((w, h))
+            blobs = {k: 0 for k in keys}
+            for ref_mask, static_ok in variants:
+                r = self.D.measure_frame(f, {k: areas[k] for k in keys}, ref_mask, static_ok, params=self.params,
+                                         want_maps=True, with_texture=False)
+                for k in keys:
+                    m = r[k]["_maps"]
+                    hb = m["head_bbox"]
+                    if len(m["pts"]):
+                        pts.append((m["pts"][:, :2] + [hb[0], hb[1]]) / [w, h])
+                    blobs[k] += int(r[k]["blobs"])
             for k in keys:
-                m = r[k]["_maps"]
-                hb = m["head_bbox"]
-                if len(m["pts"]):
-                    pts.append((m["pts"][:, :2] + [hb[0], hb[1]]) / [w, h])
-                raw[k] = int(r[k]["blobs"])
+                raw[k] = blobs[k]
                 people[k] = float(self.maps[k](raw[k])) if self.maps[k] is not None else float(raw[k])
+        for ch in self.children.values():
+            cp, craw, cpeople = ch.measure(frame)
+            if len(cp):
+                pts.append(cp)
+            raw.update(craw)
+            people.update(cpeople)
         p = np.concatenate(pts) if pts else np.zeros((0, 2))
         return p.astype(np.float32), raw, people
 
@@ -141,7 +177,7 @@ class _HeadBlobs:
 class ZoneCounter:
     def __init__(self, source, areas: dict[str, list[list[float]]], *, smooth_window: int = 7, overlay: str = "dots",
                  method: str = "headblob", headblob: dict | None = None, loop_start_s: float = 0.0):
-        """source: file path or camera index. areas: 4-point ground polygons in 0..1 frame coordinates.
+        """source: file path or camera index, or "push": no video is opened, frames arrive as JPEG bytes through push(). areas: 4-point ground polygons in 0..1 frame coordinates.
         headblob: the head-blob settings (size_m, anchors, max_side, area_max_side, ...; see _HeadBlobs).
         overlay: what the streamed picture shows per counted head: "dots", "boxes" or "none".
         loop_start_s: for a video file, every loop starts this many seconds in (skips an opening the areas were not drawn for).
@@ -152,9 +188,10 @@ class ZoneCounter:
         self.method = method
         self._hb_cfg = dict(headblob or {})
         _HeadBlobs(areas, self._hb_cfg)          # validate the config now, not in the thread
+        self.is_push = source == "push"
         if isinstance(source, str) and source.isdigit():
             source = int(source)
-        if isinstance(source, (str, os.PathLike)) and not Path(source).is_absolute():
+        if not self.is_push and isinstance(source, (str, os.PathLike)) and not Path(source).is_absolute():
             source = str(REPO / source) if (REPO / source).exists() else str(source)
         self.source = source
         self.areas = {k: [list(map(float, p)) for p in v] for k, v in areas.items()}
@@ -173,22 +210,26 @@ class ZoneCounter:
         self._latest = {"counts": {}, "total": 0, "fps": 0.0, "t": 0.0, "display_fps": 0.0, "frame": -1, "raw": {}}
         self._jpeg = b""
         self._boxes = np.zeros((0, 4), dtype=np.float32)    # last counted heads, normalised 0..1 (x1,y1,x2,y2; a point per head)
+        self._push_frame: np.ndarray | None = None          # push source: the latest accepted frame (for the annotated picture)
+        self._push_wh: tuple | None = None                  # size of the first accepted frame
+        self._push_t: float | None = None                   # monotonic time of the last accepted frame
         self.last_error: str | None = None
         self.raw_counts: dict = {}
         self._t_start = 0.0
 
     # -- public
     def start(self) -> None:
-        if self._thread and self._thread.is_alive():
+        if (self._thread or self._infer_thread) and (self._infer_thread and self._infer_thread.is_alive()):
             return
         self._stop.clear()
         self._frame_ready.clear()
         self._ready.clear()
         self._t_start = time.monotonic()
         self._infer_thread = threading.Thread(target=self._infer_loop, name="ZoneCounter-infer", daemon=True)
-        self._thread = threading.Thread(target=self._display_loop, name="ZoneCounter-display", daemon=True)
         self._infer_thread.start()
-        self._thread.start()
+        if not self.is_push:                      # a push source has no display loop: push() annotates as frames arrive
+            self._thread = threading.Thread(target=self._display_loop, name="ZoneCounter-display", daemon=True)
+            self._thread.start()
 
     def stop(self) -> None:
         self._stop.set()
@@ -208,7 +249,38 @@ class ZoneCounter:
         with self._lock:
             d = self._latest
             return {"counts": dict(d["counts"]), "total": d["total"], "fps": d["fps"], "t": d["t"],
-                    "display_fps": d["display_fps"], "frame": d["frame"], "raw": dict(d["raw"])}
+                    "display_fps": d["display_fps"], "frame": d["frame"], "raw": dict(d["raw"]),
+                    "age_s": None if self._push_t is None else round(time.monotonic() - self._push_t, 2)}
+
+    def push(self, jpeg_bytes: bytes) -> bool:
+        """Push source: decode one JPEG and offer it to the counting thread (newest wins) and to the annotated picture.
+        Returns False (frame dropped, nothing changes) for a non-JPEG, a decode failure, or a frame whose size differs
+        from the first accepted frame. Safe to call from any thread, also before start()."""
+        if not self.is_push:
+            raise RuntimeError("push() needs source='push'")
+        if not isinstance(jpeg_bytes, (bytes, bytearray, memoryview)) or bytes(jpeg_bytes[:3]) != b"\xff\xd8\xff":
+            return False
+        try:
+            frame = cv2.imdecode(np.frombuffer(jpeg_bytes, np.uint8), cv2.IMREAD_COLOR)
+        except cv2.error:
+            return False
+        if frame is None or frame.size == 0:
+            return False
+        wh = (frame.shape[1], frame.shape[0])
+        with self._lock:
+            if self._push_wh is not None and wh != self._push_wh:
+                return False
+            self._push_wh = wh
+            self._push_frame = frame
+            self._push_t = time.monotonic()
+            self._infer_frame = frame
+            self._infer_frame_idx = -1
+            self._frame_ready.set()
+        jpg = self._annotate(frame)
+        with self._lock:
+            if self._push_frame is frame:
+                self._jpeg = jpg
+        return True
 
     def jpeg(self) -> bytes:
         """Latest annotated frame (<= 960 px wide). Changes at the display rate, not the inference rate."""
@@ -253,6 +325,13 @@ class ZoneCounter:
             except Exception as e:  # a bad frame must not kill the thread
                 self.last_error = repr(e)
                 log.warning("frame skipped: %s", e)
+                if self.is_push:                    # show the new counts on the latest picture
+                    with self._lock:
+                        latest = self._push_frame
+                    if latest is not None:
+                        jpg = self._annotate(latest)
+                        with self._lock:
+                            self._jpeg = jpg
             finally:
                 self._infer_busy = False
 
