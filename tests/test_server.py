@@ -48,6 +48,15 @@ def approved_quest(app, client, pick=lambda q: q["source"]["id"] == "main_front"
 
 
 # ---------------------------------------------------------------- auth
+def test_open_organizer_needs_no_token(tmp_path):
+    _, c = make(tmp_path, open_org=True)
+    assert c.get("/").status_code == 200
+    assert c.get("/api/snapshot").json()["zones"]
+    assert c.post("/api/autopilot", json={"on": True}).status_code == 200
+    with c.websocket_connect("/ws/organizer") as ws:
+        assert ws.receive_json()["type"] == "snapshot"
+
+
 @pytest.mark.parametrize("method,path", [
     ("get", "/"), ("get", "/artist"), ("get", "/sponsor/kolabri"), ("get", "/camera.mjpg"), ("get", "/qr.png"),
     ("get", "/api/snapshot"), ("get", "/api/artist/pack"), ("get", "/api/sponsor/kolabri"),

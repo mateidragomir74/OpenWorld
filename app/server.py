@@ -253,7 +253,7 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
                start_loop: bool = True, tokens: tuple[str, str] | None = None, upload_dir: Path | None = None,
                max_upload: int = MAX_UPLOAD, tracks_dir: Path | None = None, phone_test_dir: Path | None = None,
                sensors: str | os.PathLike | None = None, site: str | None = None,
-               social_path: str | os.PathLike | None = None) -> FastAPI:
+               social_path: str | os.PathLike | None = None, open_org: bool = False) -> FastAPI:
     """`site`: "default" / None (app/config/festival.json) or "beachplease"; real engine only (--fake stays on the default site)."""
     if backend is None:
         if fake:
@@ -319,6 +319,8 @@ def create_app(backend=None, *, fake: bool = False, speed: float | None = None, 
 
     # ---- auth -----------------------------------------------------------------
     def org_ok(conn) -> bool:
+        if open_org:                 # open organizer (the command line's default): anyone may use the dashboard and its controls
+            return True
         # either may be right: a cookie left over from an earlier run must not block a fresh link
         return any(tok and hmac.compare_digest(tok.encode(), org_token.encode())
                    for tok in (conn.query_params.get("k"), conn.cookies.get(COOKIE)))
@@ -1397,6 +1399,8 @@ def main() -> None:
     ap.add_argument("--sensors", default=None, help="replay a simulator run as the payment and app-GPS feed: path to a sensors.json (same as SENSORS_CONFIG)")
     ap.add_argument("--site", default=None, help="which site config: beachplease (the default) or default (festival.json, the small test ground); same as env SITE, the flag wins")
     ap.add_argument("--public-url", default=None, help="public base address for the join QR code (same as PUBLIC_URL)")
+    ap.add_argument("--private", action="store_true", default=os.environ.get("ORG_PRIVATE") == "1",
+                    help="require the organizer token for the dashboard and its controls (same as ORG_PRIVATE=1); without it anyone may use them")
     a = ap.parse_args()
     if a.llm:
         os.environ["QUEST_LLM"] = "1"
@@ -1412,7 +1416,7 @@ def main() -> None:
     except ValueError as e:
         ap.error(str(e))
     app = create_app(fake=a.fake, speed=a.speed, use_camera=not a.no_camera, phone_test_dir=DATA / "phone_test" if phone_test else None,
-                     sensors=a.sensors, site=site_arg)
+                     sensors=a.sensors, site=site_arg, open_org=not a.private)
     host = lan_ip() if a.host in ("0.0.0.0", "::") else "127.0.0.1"
     pub = os.environ.get("PUBLIC_URL", f"http://{host}:{a.port}").rstrip("/")
     print(f"\n  mode:       {'FAKE data' if a.fake else 'real engine'}", flush=True)
